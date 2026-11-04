@@ -100,3 +100,6 @@ nosetests.xml
 
 # Alembic
 alembic/versions/*.pyc
+
+# Local review artifacts
+assets/ui-review/

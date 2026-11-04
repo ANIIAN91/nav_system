@@ -103,3 +103,4 @@ alembic/versions/*.pyc
 
 # Local review artifacts
 assets/ui-review/
+plan/

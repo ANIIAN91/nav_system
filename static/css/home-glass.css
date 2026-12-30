@@ -4,6 +4,7 @@ body.home-v6 {
     --glass-side: rgba(13, 33, 43, 0.34);
     --glass-bar: rgba(13, 33, 43, 0.52);
     --glass-frost: rgba(13, 33, 43, 0.66);
+    --glass-card: rgba(13, 33, 43, 0.72);
     --glass-rim: rgba(255, 255, 255, 0.46);
     --glass-rim-low: rgba(255, 255, 255, 0.08);
     --glass-hover: rgba(255, 255, 255, 0.1);
@@ -26,6 +27,7 @@ html[data-theme="light"] body.home-v6 {
     --glass-side: rgba(255, 255, 255, 0.36);
     --glass-bar: rgba(255, 255, 255, 0.46);
     --glass-frost: rgba(246, 252, 251, 0.66);
+    --glass-card: rgba(236, 251, 252, 0.66);
     --glass-rim: rgba(255, 255, 255, 0.78);
     --glass-rim-low: rgba(255, 255, 255, 0.22);
     --glass-hover: rgba(255, 255, 255, 0.42);
@@ -50,7 +52,7 @@ html[data-theme="light"] body.home-v6 {
     stroke-linejoin: round;
 }
 
-/* 通透材质用于控件，--lens 由脚本按元素尺寸生成；.frost 磨砂材质用于列表和长文 */
+/* 通透材质用于控件；.frost 磨砂材质用于列表和长文 */
 .glass {
     position: relative;
     border-radius: 30px;
@@ -58,10 +60,6 @@ html[data-theme="light"] body.home-v6 {
     box-shadow: var(--home-shadow);
     -webkit-backdrop-filter: blur(10px) saturate(1.6);
     backdrop-filter: blur(10px) saturate(1.6);
-}
-
-.glass[style*="--lens"] {
-    backdrop-filter: var(--lens) blur(var(--lens-blur, 3px)) saturate(1.55);
 }
 
 .glass.frost {
@@ -113,6 +111,17 @@ html[data-theme="light"] body.home-v6 {
     height: calc(100dvh - 2 * var(--page-gap));
     padding: 14px;
     background: var(--glass-side);
+}
+
+/* 宽屏时侧栏后方只有固定的山水，直接使用模糊好的图 */
+@media (min-width: 821px) {
+    .has-scene-blur .side.glass {
+        background:
+            linear-gradient(var(--glass-side), var(--glass-side)),
+            var(--scene-blur) calc(-1 * var(--side-x)) calc(-1 * var(--page-gap)) / 100vw 100vh no-repeat;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
 }
 
 .side-head {
@@ -388,7 +397,6 @@ body.home-v6 #home-search-input {
 
 .board-tabs,
 .menu-btn {
-    --lens-blur: 9px;
     border-radius: 26px;
     background: var(--glass-bar);
 }
@@ -536,13 +544,12 @@ body.home-v6 #home-search-input {
     backdrop-filter: blur(22px) saturate(1.6);
 }
 
-/* 触屏浏览器对固定背景支持不一致，仍用实时模糊；拖动中的卡片有位移，也用实时模糊 */
-@media (hover: hover) and (pointer: fine) {
-    .has-scene-blur .flow-cell:not(.is-floating) .flow-card.glass.frost {
-        background: linear-gradient(var(--glass-frost), var(--glass-frost)), var(--scene-blur) 0 0 / 100% 100% fixed;
-        -webkit-backdrop-filter: none;
-        backdrop-filter: none;
-    }
+/* 卡片后方的山水已经画得柔和，用半透明底色即可，滚动时不重画；拖动中的卡片会盖住其他卡片，仍用实时模糊 */
+.has-scene-blur .flow-cell:not(.is-floating) .flow-card.glass.frost,
+.has-scene-blur :is(.layout-tools, .board-empty).glass.frost {
+    background: var(--glass-card);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
 }
 
 .flow-card-body,
@@ -962,7 +969,8 @@ body.home-v6 #article-export-form .checkbox-group {
         transition: transform 0.34s cubic-bezier(0.2, 0.9, 0.3, 1), visibility 0.34s;
     }
 
-    .side[style*="--lens"] {
+    .side.glass {
+        -webkit-backdrop-filter: blur(30px) saturate(1.7);
         backdrop-filter: blur(30px) saturate(1.7);
     }
 

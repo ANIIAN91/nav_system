@@ -12,7 +12,6 @@ import {
     startDrag,
     startResize,
 } from "./flow-20261229.js";
-import { refreshLenses } from "./glass-20261229.js";
 
 const TABS = [
     { id: "all", label: "全部" },
@@ -21,6 +20,9 @@ const TABS = [
     { id: "quote", label: "句子" },
 ];
 const BATCH = 24;
+// 下滑时每帧补充的张数，分散到多帧以免停顿
+const MORE_BATCH = 6;
+const PRELOAD_PX = 1800;
 const POEM_PREVIEW_LINES = 8;
 const HIDDEN_LABEL_LENGTH = 12;
 
@@ -346,33 +348,43 @@ function selectTab(tab) {
 function arrange() {
     const flow = flowElement();
     if (!flow || isDragging()) return;
+    positions = packCards(cardSpecs([...flow.children]));
+    applyPositions(flow, positions);
+}
+
+function cardSpecs(cells) {
     const places = savedPlaces();
-    positions = packCards([...flow.children].map((cell) => ({
+    return cells.map((cell) => ({
         id: cell.dataset.path,
         w: Number(cell.style.getPropertyValue("--w")),
         r: Number(cell.dataset.rows),
         c: places?.[cell.dataset.path]?.c,
-    })));
-    applyPositions(flow, positions);
+    }));
 }
 
 function showCards(count) {
     const flow = flowElement();
-    const cells = items.slice(flow.children.length, count).map(createCell);
+    const previous = flow.children.length;
+    const cells = items.slice(previous, count).map(createCell);
     flow.append(...cells);
     measureCells(cells);
     cells.forEach((cell) => cardObserver.observe(cell.firstElementChild));
     shownCount = Math.max(shownCount, flow.children.length);
-    arrange();
+    if (isDragging() || positions.size !== previous) {
+        arrange();
+        return;
+    }
+    positions = packCards(cardSpecs(cells), positions);
+    applyPositions(flow, positions, null, cells);
 }
 
 function showMoreCards() {
     const flow = flowElement();
     if (!flow || isDragging() || flow.children.length >= items.length) return;
-    showCards(flow.children.length + BATCH);
+    showCards(flow.children.length + MORE_BATCH);
     // 一批不足以填满窗口时继续加载
     requestAnimationFrame(() => {
-        if (document.getElementById("board-end")?.getBoundingClientRect().top < window.innerHeight + 900) showMoreCards();
+        if (document.getElementById("board-end")?.getBoundingClientRect().top < window.innerHeight + PRELOAD_PX) showMoreCards();
     });
 }
 
@@ -406,7 +418,6 @@ function render() {
         board().replaceChildren(emptyMessage());
     }
     window.scrollTo({ top: scrollTop, behavior: "instant" });
-    refreshLenses();
 }
 
 function handleClick(event) {
@@ -490,7 +501,7 @@ export function initBoard(config) {
     });
     endObserver = new IntersectionObserver((entries) => {
         if (entries.some((entry) => entry.isIntersecting)) showMoreCards();
-    }, { rootMargin: "900px" });
+    }, { rootMargin: `${PRELOAD_PX}px` });
 
     const container = board();
     container.addEventListener("click", handleClick);

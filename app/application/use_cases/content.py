@@ -67,7 +67,7 @@ class UpdateArticleUseCase:
 
         await self.uow.logs.record_update("update", "article", result["title"], f"路径: {result['path']}", username)
         await self.uow.commit()
-        return {"message": "文章已更新", "path": result["path"], "title": result["title"]}
+        return {"message": "文章已更新", **result}
 
 
 class DeleteArticleUseCase:

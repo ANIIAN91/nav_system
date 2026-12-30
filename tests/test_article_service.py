@@ -1,5 +1,7 @@
 """Article service tests."""
 
+from datetime import datetime, timezone
+
 import pytest
 
 from app.services.articles import ArticleAuthenticationRequiredError, ArticleService
@@ -73,3 +75,86 @@ async def test_article_async_facade_uses_threadpool(monkeypatch):
     assert captured["func"] == fake_sync
     assert captured["args"] == ("notes/hello.md", ["private"], True)
     assert result == {"path": "notes/hello.md"}
+
+
+POEM = """---
+type: poem
+title: 山居秋暝
+author: 王维
+dynasty: 唐
+date: 2026-12-20
+---
+
+空山新雨后，天气晚来秋。
+明月松间照，清泉石上流。
+"""
+
+
+def test_poem_frontmatter_drives_summary_and_stays_out_of_html(isolated_articles_dir):
+    (isolated_articles_dir / "poem.md").write_text(POEM, encoding="utf-8")
+    service = ArticleService()
+
+    [summary] = service.list_articles([], include_protected=False)
+    detail = service.get_article("poem.md", [], allow_protected=False)
+
+    assert (summary["type"], summary["title"], summary["author"], summary["dynasty"]) == ("poem", "山居秋暝", "王维", "唐")
+    assert summary["lines"] == ["空山新雨后，天气晚来秋。", "明月松间照，清泉石上流。"]
+    assert datetime.fromtimestamp(summary["created_time"], timezone.utc).date().isoformat() == "2026-12-20"
+    assert "dynasty" not in detail["html"]
+    assert "<br" in detail["html"]
+    assert detail["content"] == POEM
+
+
+def test_note_without_frontmatter_uses_file_name_and_plain_excerpt(isolated_articles_dir):
+    path = isolated_articles_dir / "周记.md"
+    path.write_text("# 标题\n\n先看 **重点** 和 [链接](https://example.com)，A & B。", encoding="utf-8")
+
+    [summary] = ArticleService().list_articles([], include_protected=False)
+
+    assert (summary["type"], summary["title"]) == ("note", "周记")
+    assert "重点" in summary["excerpt"] and "A & B" in summary["excerpt"]
+    assert not any(mark in summary["excerpt"] for mark in ("标题", "**", "https://", "<"))
+    assert summary["created_time"] == pytest.approx(path.stat().st_mtime)
+
+
+def test_summary_updates_after_article_edit(isolated_articles_dir):
+    service = ArticleService()
+    service.sync_article("a", "---\ntitle: 旧标题\n---\n正文")
+    assert service.list_articles([], False)[0]["title"] == "旧标题"
+    service.update_article("a.md", "---\ntitle: 更新后的标题\n---\n正文")
+    assert service.list_articles([], False)[0]["title"] == "更新后的标题"
+
+
+@pytest.mark.parametrize("content", ["---\ntitle: [\n---\n正文", "---\n正文\n\n---\n后文", "---\ndate: 2026-13-40\n---\n正文", "---\n---\n正文"])
+def test_unusual_frontmatter_does_not_break_listing(isolated_articles_dir, content):
+    (isolated_articles_dir / "odd.md").write_text(content, encoding="utf-8")
+    service = ArticleService()
+    assert len(service.list_articles([], include_protected=False)) == 1
+    assert "正文" in service.get_article("odd.md", [], allow_protected=False)["html"]
+
+
+@pytest.mark.parametrize("value", ["!!timestamp foo", "!!bool x", "[" * 3000])
+def test_broken_frontmatter_values_are_reported_without_breaking_listing(isolated_articles_dir, value):
+    service = ArticleService()
+    result = service.sync_article("bad", f"---\ntitle: {value}\n---\n正文")
+    assert result["warning"]
+    assert [item["title"] for item in service.list_articles([], False)] == ["bad"]
+    assert service.sync_article("good", "---\ntitle: 好\n---\n正文")["warning"] is None
+
+
+def test_unreadable_entries_do_not_break_listing(isolated_articles_dir):
+    (isolated_articles_dir / "gbk.md").write_bytes("中文".encode("gbk"))
+    (isolated_articles_dir / "folder.md").mkdir()
+    (isolated_articles_dir / "image.md").write_text(f"![x](data:image/png;base64,{'A' * 5000})\n\n图后文字", encoding="utf-8")
+    items = {item["path"]: item for item in ArticleService().list_articles([], False)}
+    assert set(items) == {"gbk.md", "image.md"}
+    assert items["image.md"]["excerpt"] == "图后文字"
+
+
+def test_sync_script_frontmatter_dates_are_json_safe(tmp_path):
+    from scripts.sync_articles import ArticleSyncer
+
+    syncer = ArticleSyncer.__new__(ArticleSyncer)
+    frontmatter, body = syncer.parse_frontmatter("---\ndate: 2026-12-20\n---\n正文")
+    assert frontmatter == {"date": "2026-12-20"}
+    assert body == "正文"

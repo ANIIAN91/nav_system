@@ -1,0 +1,18 @@
+<aside class="side glass" id="side" data-lens="26" aria-label="导航栏">
+    <div class="side-head">
+        <a href="/" class="brand" id="site-brand">{{ settings.site_title }}</a>
+        <div class="clock" id="clock" aria-label="当前时间"></div>
+    </div>
+    <label class="search-box">
+        <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13.2 13.2 3.8 3.8"/></svg>
+        <input type="search" id="home-search-input" placeholder="搜索" aria-label="搜索链接、笔记和诗词" autocomplete="off">
+    </label>
+    <nav id="links-container" class="link-nav" aria-label="链接分类"></nav>
+    <div class="side-actions">
+        <button id="theme-toggle" class="side-btn side-btn-icon" type="button" title="切换主题" aria-label="切换主题">&#9790;</button>
+        <button id="edit-mode-btn" class="side-btn" type="button" title="编辑链接和首页布局" hidden>编辑</button>
+        <button id="manage-btn" class="side-btn" type="button" hidden>管理</button>
+        <button id="logout-btn" class="side-btn" type="button" hidden>登出</button>
+        <button id="login-btn" class="side-btn" type="button">登录</button>
+    </div>
+</aside>

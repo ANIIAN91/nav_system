@@ -98,7 +98,8 @@
                             <p class="manage-section-copy">统一查看、打开、创建、编辑和删除文章。</p>
                         </div>
                         <div class="manage-section-actions">
-                            <button type="button" id="new-article-btn" class="btn btn-primary">新建文章</button>
+                            <button type="button" id="new-article-btn" class="btn btn-primary">新建笔记</button>
+                            <button type="button" id="new-poem-btn" class="btn btn-primary">新建诗词</button>
                             <button type="button" id="refresh-articles-btn" class="btn btn-secondary">刷新</button>
                         </div>
                     </div>
@@ -135,8 +136,8 @@
                             <input type="text" id="site-title" name="site_title" placeholder="例如: 个人主页导航">
                         </div>
                         <div class="form-group">
-                            <label for="footer-article-title">文章模块标题</label>
-                            <input type="text" id="footer-article-title" name="article_page_title" placeholder="例如: 文章、博客、笔记">
+                            <label for="footer-article-title">笔记栏目标题</label>
+                            <input type="text" id="footer-article-title" name="article_page_title" placeholder="例如: 笔记、随笔、博客">
                         </div>
                         <div class="form-group">
                             <label for="link-size">链接大小</label>
@@ -171,7 +172,7 @@
                                 <option value="Australia/Melbourne">澳大利亚 - 墨尔本 (UTC+10)</option>
                                 <option value="Pacific/Auckland">新西兰 - 奥克兰 (UTC+12)</option>
                             </select>
-                            <small class="form-help">设置页面顶部时钟显示的时区</small>
+                            <small class="form-help">设置侧栏时钟显示的时区</small>
                         </div>
                         <div class="form-group">
                             <label for="protected-paths">受保护的文章目录（需登录查看）</label>
@@ -424,8 +425,8 @@
                 </div>
             </div>
             <div class="article-sheet-controls">
-                <button type="button" id="article-sheet-top" class="btn btn-secondary sheet-ghost-btn">TOP</button>
-                <button type="button" id="article-sheet-down" class="btn btn-secondary sheet-ghost-btn">DOWN</button>
+                <button type="button" id="article-sheet-top" class="btn btn-secondary sheet-ghost-btn">顶部</button>
+                <button type="button" id="article-sheet-down" class="btn btn-secondary sheet-ghost-btn">底部</button>
             </div>
         </div>
         <div id="article-sheet-body" class="article-sheet-body">

@@ -1,6 +1,7 @@
 import { endpoints } from "../../core/endpoints.js";
 import { apiFetch, parseJson } from "../../core/auth-session-20261103.js";
 import { openModal } from "../../ui/modal.js";
+import { poemByline } from "./board-20261229.js";
 
 let currentArticlePath = null;
 
@@ -31,9 +32,11 @@ function setSheetMeta(article = {}) {
     const visibilityEl = document.getElementById("article-sheet-visibility");
 
     if (categoryEl) {
-        const category = article.category ? article.category.split("/").filter(Boolean).pop() : "Article";
-        categoryEl.textContent = category || "Article";
+        categoryEl.textContent = article.type === "poem"
+            ? poemByline(article)
+            : (article.category || "").split("/").filter(Boolean).pop() || "";
     }
+    document.getElementById("article-sheet-content")?.classList.toggle("is-poem", article.type === "poem");
     if (titleEl) {
         titleEl.textContent = article.title || "文章";
     }

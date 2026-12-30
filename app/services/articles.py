@@ -1,5 +1,10 @@
 """Article service."""
 
+import logging
+import re
+from datetime import date, datetime, timezone
+from functools import lru_cache
+from html import unescape
 from pathlib import Path
 from typing import Iterable
 
@@ -10,6 +15,12 @@ from fastapi.concurrency import run_in_threadpool
 
 from app.config import get_settings
 from app.core import is_path_protected, normalize_article_path, safe_path_under_root
+
+logger = logging.getLogger(__name__)
+
+FRONTMATTER_PATTERN = re.compile(r"\A\ufeff?---[ \t]*\r?\n(.*?)(?:\r?\n)?^---[ \t]*(?:\r?\n|\Z)", re.DOTALL | re.MULTILINE)
+HTML_TAG_PATTERN = re.compile(r"<[^>]+>")
+EXCERPT_LENGTH = 120
 
 MARKDOWN_EXTENSIONS = [
     "fenced_code",
@@ -62,6 +73,91 @@ class ArticleAuthenticationRequiredError(PermissionError):
     """Raised when an anonymous user requests a protected article."""
 
 
+# PyYAML 对非法的显式类型标记会抛出 AttributeError 或 KeyError
+FRONTMATTER_ERRORS = (yaml.YAMLError, ValueError, AttributeError, KeyError, RecursionError)
+
+
+def frontmatter_warning(content: str) -> str | None:
+    """Return a user-facing hint when the frontmatter block is not valid YAML."""
+    match = FRONTMATTER_PATTERN.match(content)
+    if match is None:
+        return None
+    try:
+        yaml.safe_load(match.group(1))
+    except FRONTMATTER_ERRORS:
+        return "开头的属性格式有误，已按正文显示；值中含冒号时请加引号"
+    return None
+
+
+def split_frontmatter(content: str) -> tuple[dict, str]:
+    """Split YAML frontmatter from the body; unparseable frontmatter stays in the body."""
+    match = FRONTMATTER_PATTERN.match(content)
+    if match is None:
+        return {}, content
+    try:
+        meta = yaml.safe_load(match.group(1))
+    except FRONTMATTER_ERRORS as exc:
+        logger.warning("文章属性解析失败，按正文显示: %s", exc)
+        return {}, content
+    if meta is None:
+        meta = {}
+    if not isinstance(meta, dict):
+        return {}, content
+    return meta, content[match.end():].lstrip("\r\n")
+
+
+def _meta_text(meta: dict, key: str) -> str:
+    value = meta.get(key)
+    return "" if value is None else str(value).strip()
+
+
+def _meta_timestamp(meta: dict) -> float | None:
+    """Return the frontmatter date; plain dates use UTC noon so the day is stable across timezones."""
+    value = meta.get("date")
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.strip()) if len(value.strip()) > 10 else date.fromisoformat(value.strip())
+        except ValueError:
+            logger.warning("文章日期无法识别: %s", value)
+            return None
+    if isinstance(value, datetime):
+        return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).timestamp()
+    if isinstance(value, date):
+        return datetime(value.year, value.month, value.day, 12, tzinfo=timezone.utc).timestamp()
+    return None
+
+
+@lru_cache(maxsize=2048)
+def _read_summary(path: Path, mtime_ns: int, size: int) -> dict:
+    """Parse the fields shown in article lists; file stamps in the key invalidate the cache."""
+    try:
+        content = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        # 单篇读取失败时仍按文件名列出，不影响其他文章
+        logger.exception("文章读取失败: %s", path)
+        content = ""
+    meta, body = split_frontmatter(content)
+    is_poem = _meta_text(meta, "type").lower() == "poem"
+    lines: list[str] = []
+    excerpt = ""
+    if is_poem:
+        lines = [line.strip() for line in body.splitlines() if line.strip() and not line.startswith("#")]
+    else:
+        # 标题、代码和图片不进摘要
+        text = re.sub(r"!\[[^\]]*\]\([^)]*\)|^```.*?^```[^\n]*$|^#{1,6} [^\n]*$", "", body, flags=re.DOTALL | re.MULTILINE)
+        html = markdown.markdown(text[: EXCERPT_LENGTH * 10], extensions=["tables", "sane_lists"])
+        excerpt = " ".join(unescape(HTML_TAG_PATTERN.sub(" ", html)).split())[:EXCERPT_LENGTH]
+    return {
+        "title": _meta_text(meta, "title") or path.stem,
+        "type": "poem" if is_poem else "note",
+        "excerpt": excerpt,
+        "author": _meta_text(meta, "author"),
+        "dynasty": _meta_text(meta, "dynasty"),
+        "lines": lines,
+        "created_time": _meta_timestamp(meta) or mtime_ns / 1e9,
+    }
+
+
 class ArticleService:
     """File-backed article operations."""
 
@@ -75,6 +171,8 @@ class ArticleService:
             return articles
 
         for path in self.articles_dir.rglob("*.md"):
+            if not path.is_file():
+                continue
             rel_path = path.relative_to(self.articles_dir)
             rel_path_str = rel_path.as_posix()
             protected = is_path_protected(rel_path_str, protected_paths)
@@ -86,10 +184,9 @@ class ArticleService:
             articles.append(
                 {
                     "path": rel_path_str,
-                    "title": path.stem,
+                    **_read_summary(path, stat.st_mtime_ns, stat.st_size),
                     "category": category,
                     "protected": protected,
-                    "created_time": stat.st_mtime,
                 }
             )
 
@@ -114,7 +211,7 @@ class ArticleService:
         return {
             "path": normalized_path,
             "content": content,
-            "html": self.render_markdown(content),
+            "html": self.render_markdown(split_frontmatter(content)[1]),
         }
 
     async def get_article_async(
@@ -147,6 +244,7 @@ class ArticleService:
             "message": "文章同步成功",
             "path": normalized_path,
             "title": title or article_path.stem,
+            "warning": frontmatter_warning(final_content),
         }
 
     async def sync_article_async(
@@ -173,7 +271,7 @@ class ArticleService:
             raise FileNotFoundError("文章不存在")
 
         article_path.write_text(content, encoding="utf-8")
-        return {"path": normalized_path, "title": article_path.stem}
+        return {"path": normalized_path, "title": article_path.stem, "warning": frontmatter_warning(content)}
 
     async def update_article_async(self, path: str, content: str) -> dict:
         """Run blocking article updates off the event loop."""

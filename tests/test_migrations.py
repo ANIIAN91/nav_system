@@ -65,13 +65,14 @@ def test_alembic_upgrade_head_creates_core_schema_on_empty_db(tmp_path):
         }.issubset(table_names)
         assert "settings" not in table_names
         version = conn.execute("SELECT version_num FROM alembic_version").fetchone()
-        assert version == ("20261103_00",)
+        assert version == ("20261229_00",)
         site_settings_columns = {
             row[1]
             for row in conn.execute("PRAGMA table_info(site_settings)").fetchall()
         }
         assert "analytics_code" not in site_settings_columns
         assert "private_mode" in site_settings_columns
+        assert "home_layout_json" in site_settings_columns
 
 
 def test_alembic_upgrade_head_migrates_legacy_settings_table(tmp_path):
@@ -153,3 +154,28 @@ def test_alembic_upgrade_head_rejects_ambiguous_dual_settings_sources(tmp_path):
 
     assert result.returncode != 0
     assert "Refusing automatic migration" in combined_output
+
+
+def test_home_layout_migration_keeps_settings_and_updates_old_default_title(tmp_path):
+    db_path = tmp_path / "layout.db"
+    assert _run_alembic(db_path, "upgrade", "20261103_00").returncode == 0
+    with _connect(db_path) as conn:
+        conn.execute("DELETE FROM site_settings")
+        conn.execute(
+            """
+            INSERT INTO site_settings (id, site_title, article_page_title, icp, copyright, link_size,
+                timezone, github_url, protected_article_paths_json, private_mode, created_at, updated_at)
+            VALUES (1, '我的站点', '文章', '', '', 'small', 'UTC', '', '["private"]', 0,
+                '2026-12-01 00:00:00', '2026-12-01 00:00:00')
+            """
+        )
+        conn.commit()
+
+    result = _run_alembic(db_path, "upgrade", "head")
+    assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
+    query = """SELECT site_title, article_page_title, link_size, protected_article_paths_json,
+               private_mode, home_layout_json FROM site_settings"""
+    with _connect(db_path) as conn:
+        assert conn.execute(query).fetchall() == [("我的站点", "笔记", "small", '["private"]', 0, "")]
+
+    assert _run_alembic(db_path, "downgrade", "20261103_00").returncode == 0

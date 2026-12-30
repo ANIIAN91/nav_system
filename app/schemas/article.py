@@ -1,6 +1,6 @@
 """Article schemas."""
 
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -23,6 +23,12 @@ class ArticleSummary(BaseModel):
     category: Optional[str] = None
     protected: bool = False
     created_time: float
+    type: Literal["note", "poem"] = "note"
+    excerpt: str = ""
+    author: str = ""
+    dynasty: str = ""
+    # 诗词按行返回正文，笔记为空
+    lines: list[str] = Field(default_factory=list)
 
 
 class ArticleListResponse(BaseModel):
@@ -39,3 +45,4 @@ class ArticleMutationResponse(BaseModel):
     message: str
     path: str
     title: Optional[str] = None
+    warning: Optional[str] = None

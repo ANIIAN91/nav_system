@@ -74,10 +74,10 @@ function setArticleEditorState({ mode, path = "", content = "", title = "" }) {
         contentInput.value = content;
     }
     if (modalTitle) {
-        modalTitle.textContent = mode === "edit" ? (title || "编辑文章") : "新建文章";
+        modalTitle.textContent = title || "编辑文章";
     }
     if (submitButton) {
-        submitButton.textContent = mode === "edit" ? "保存" : "创建文章";
+        submitButton.textContent = mode === "edit" ? "保存" : "创建";
     }
     if (deleteButton) {
         deleteButton.hidden = mode !== "edit";
@@ -192,11 +192,15 @@ async function refreshAfterContentChange() {
     }
 }
 
-function openCreateArticleModal() {
+function openCreateArticleModal(type) {
+    const now = new Date();
+    const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
+    const poemFields = type === "poem" ? "author: \ndynasty: \n" : "";
     setArticleEditorState({
         mode: "create",
-        path: "",
-        content: "# 标题\n\n",
+        path: type === "poem" ? "poems/" : "notes/",
+        content: `---\ntype: ${type}\ntitle: \n${poemFields}date: ${today}\n---\n\n`,
+        title: type === "poem" ? "新建诗词" : "新建笔记",
     });
     openModal("edit-article-modal");
 }
@@ -219,16 +223,21 @@ async function openEditArticleModal(path) {
     }
 }
 
+function showSaved(message, warning) {
+    if (warning) showToast(`${message}，但${warning}`, "error", 8000);
+    else showToast(message, "success");
+}
+
 async function createArticle(path, content) {
     try {
         const response = await apiFetch(endpoints.articles.sync(), {
             method: "POST",
             json: { path, content },
         });
-        await parseJson(response, "创建失败");
+        const result = await parseJson(response, "创建失败");
         closeModal("edit-article-modal");
         await refreshAfterContentChange();
-        showToast("文章已创建", "success");
+        showSaved("文章已创建", result.warning);
     } catch (error) {
         showToast(`创建失败: ${error.message}`, "error");
     }
@@ -240,10 +249,10 @@ async function saveArticle(path, content) {
             method: "PUT",
             json: { content },
         });
-        await parseJson(response, "保存失败");
+        const result = await parseJson(response, "保存失败");
         closeModal("edit-article-modal");
         await refreshAfterContentChange();
-        showToast("文章已保存", "success");
+        showSaved("文章已保存", result.warning);
     } catch (error) {
         showToast(`保存失败: ${error.message}`, "error");
     }
@@ -326,7 +335,8 @@ async function deleteFolder(name) {
 }
 
 function bindArticleManagerEvents() {
-    document.getElementById("new-article-btn")?.addEventListener("click", openCreateArticleModal);
+    document.getElementById("new-article-btn")?.addEventListener("click", () => openCreateArticleModal("note"));
+    document.getElementById("new-poem-btn")?.addEventListener("click", () => openCreateArticleModal("poem"));
     document.getElementById("refresh-articles-btn")?.addEventListener("click", loadManageArticles);
     document.getElementById("refresh-folders-btn")?.addEventListener("click", loadManageFolders);
 
@@ -383,6 +393,16 @@ function bindArticleManagerEvents() {
         }
 
         if (state.editorMode === "create") {
+            const normalized = path.replaceAll("\\", "/").replace(/^\/+/, "");
+            if (!normalized || normalized.endsWith("/")) {
+                showToast("请在目录后填写文件名", "error");
+                return;
+            }
+            // 同步接口会覆盖同名文章，新建时先拦下
+            if (findArticle(normalized.endsWith(".md") ? normalized : `${normalized}.md`)) {
+                showToast("该路径已有文章，请换一个文件名", "error");
+                return;
+            }
             createArticle(path, content);
             return;
         }

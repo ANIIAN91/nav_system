@@ -83,3 +83,47 @@ async def test_update_settings_rejects_unknown_fields(client, auth_headers):
         headers=auth_headers,
     )
     assert response.status_code == 422
+
+
+def _layout(**tabs):
+    return {
+        "tabs": {"all": True, "note": True, "poem": True, **tabs},
+        "panels": [
+            {"id": "notes", "visible": True, "width": 6},
+            {"id": "poem_2", "visible": False, "width": 4},
+            {"id": "featured", "visible": True, "width": 12},
+            {"id": "poem_1", "visible": True, "width": 6},
+        ],
+    }
+
+
+@pytest.mark.asyncio
+async def test_home_layout_round_trip_is_public_and_kept_by_other_updates(client, auth_headers):
+    """Visitors see the saved layout, and saving other settings keeps it."""
+    default = (await client.get("/api/v1/settings")).json()["home_layout"]
+    assert [panel["id"] for panel in default["panels"]] == ["featured", "notes", "poem_1", "poem_2"]
+
+    layout = _layout(poem=False)
+    assert (await client.put("/api/v1/settings", json={"home_layout": layout})).status_code == 401
+    response = await client.put("/api/v1/settings", json={"home_layout": layout}, headers=auth_headers)
+    assert response.status_code == 200
+    await client.put("/api/v1/settings", json={"site_title": "Other"}, headers=auth_headers)
+    assert (await client.get("/api/v1/settings")).json()["home_layout"] == layout
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["no_tabs", "missing_panel", "duplicate_panel", "bad_width", "unknown_panel"])
+async def test_home_layout_rejects_invalid_values(client, auth_headers, case):
+    layout = _layout()
+    if case == "no_tabs":
+        layout["tabs"] = {"all": False, "note": False, "poem": False}
+    elif case == "missing_panel":
+        layout["panels"].pop()
+    elif case == "duplicate_panel":
+        layout["panels"][0]["id"] = "featured"
+    elif case == "bad_width":
+        layout["panels"][0]["width"] = 5
+    else:
+        layout["panels"][0]["id"] = "video"
+    response = await client.put("/api/v1/settings", json={"home_layout": layout}, headers=auth_headers)
+    assert response.status_code == 422

@@ -75,7 +75,8 @@ class ArticleSyncer:
 
         if yaml:
             try:
-                return yaml.safe_load(frontmatter_str), body
+                # 日期等 YAML 类型转为字符串，才能作为 JSON 发送
+                return json.loads(json.dumps(yaml.safe_load(frontmatter_str), default=str)), body
             except Exception:
                 pass
 

@@ -85,45 +85,57 @@ async def test_update_settings_rejects_unknown_fields(client, auth_headers):
     assert response.status_code == 422
 
 
-def _layout(**tabs):
+def _layout(**changes):
     return {
-        "tabs": {"all": True, "note": True, "poem": True, **tabs},
-        "panels": [
-            {"id": "notes", "visible": True, "width": 6},
-            {"id": "poem_2", "visible": False, "width": 4},
-            {"id": "featured", "visible": True, "width": 12},
-            {"id": "poem_1", "visible": True, "width": 6},
-        ],
+        "tabs": {"all": True, "note": True, "poem": True, "quote": False},
+        "places": {"4": {"notes/a.md": {"c": 4, "y": 12.5}, "private/日记.md": {"c": 0, "y": 0}}},
+        "known": {"4": ["notes/a.md", "private/日记.md"]},
+        "sizes": {"private/日记.md": {"w": 6, "h": 300}, "notes/a.md": {"w": 8, "h": 0}},
+        "hidden": ["private/日记.md", "notes/b.md"],
+        **changes,
     }
 
 
 @pytest.mark.asyncio
-async def test_home_layout_round_trip_is_public_and_kept_by_other_updates(client, auth_headers):
-    """Visitors see the saved layout, and saving other settings keeps it."""
+async def test_home_layout_round_trip_hides_protected_paths_from_visitors(client, auth_headers, isolated_articles_dir):
+    """Visitors get the saved layout without protected article paths; the owner gets all of it."""
     default = (await client.get("/api/v1/settings")).json()["home_layout"]
-    assert [panel["id"] for panel in default["panels"]] == ["featured", "notes", "poem_1", "poem_2"]
+    assert default == {"tabs": {"all": True, "note": True, "poem": True, "quote": True}, "places": {}, "known": {}, "sizes": {}, "hidden": []}
 
-    layout = _layout(poem=False)
+    for path in ("notes/a.md", "notes/b.md", "private/日记.md"):
+        (isolated_articles_dir / path).parent.mkdir(exist_ok=True)
+        (isolated_articles_dir / path).write_text("正文", encoding="utf-8")
+    layout = _layout()
     assert (await client.put("/api/v1/settings", json={"home_layout": layout})).status_code == 401
-    response = await client.put("/api/v1/settings", json={"home_layout": layout}, headers=auth_headers)
-    assert response.status_code == 200
+    payload = {"home_layout": layout, "protected_article_paths": ["private"]}
+    assert (await client.put("/api/v1/settings", json=payload, headers=auth_headers)).status_code == 200
     await client.put("/api/v1/settings", json={"site_title": "Other"}, headers=auth_headers)
-    assert (await client.get("/api/v1/settings")).json()["home_layout"] == layout
+
+    assert (await client.get("/api/v1/settings/admin", headers=auth_headers)).json()["home_layout"] == layout
+    public = await client.get("/api/v1/settings")
+    assert public.json()["home_layout"] == _layout(
+        places={"4": {"notes/a.md": {"c": 4, "y": 12.5}}},
+        known={"4": ["notes/a.md"]},
+        sizes={"notes/a.md": {"w": 8, "h": 0}},
+        hidden=["notes/b.md"],
+    )
+    assert "日记" not in (await client.get("/")).text
+
+    # 私密目录改名并更新规则后，布局中残留的旧路径也不公开
+    (isolated_articles_dir / "private").rename(isolated_articles_dir / "secret")
+    await client.put("/api/v1/settings", json={"protected_article_paths": ["secret"]}, headers=auth_headers)
+    assert "日记" not in (await client.get("/api/v1/settings")).text
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", ["no_tabs", "missing_panel", "duplicate_panel", "bad_width", "unknown_panel"])
-async def test_home_layout_rejects_invalid_values(client, auth_headers, case):
-    layout = _layout()
-    if case == "no_tabs":
-        layout["tabs"] = {"all": False, "note": False, "poem": False}
-    elif case == "missing_panel":
-        layout["panels"].pop()
-    elif case == "duplicate_panel":
-        layout["panels"][0]["id"] = "featured"
-    elif case == "bad_width":
-        layout["panels"][0]["width"] = 5
-    else:
-        layout["panels"][0]["id"] = "video"
-    response = await client.put("/api/v1/settings", json={"home_layout": layout}, headers=auth_headers)
+@pytest.mark.parametrize("changes", [
+    {"tabs": {"all": False, "note": False, "poem": False, "quote": False}},
+    {"places": {"5": {}}},
+    {"places": {"4": {"a.md": {"c": 12, "y": 0}}}},
+    {"sizes": {"a.md": {"w": 13, "h": 0}}},
+    {"sizes": {"a.md": {"w": 4, "h": 9000}}},
+    {"video": True},
+])
+async def test_home_layout_rejects_invalid_values(client, auth_headers, changes):
+    response = await client.put("/api/v1/settings", json={"home_layout": _layout(**changes)}, headers=auth_headers)
     assert response.status_code == 422

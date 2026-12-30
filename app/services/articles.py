@@ -5,7 +5,7 @@ import re
 from datetime import date, datetime, timezone
 from functools import lru_cache
 from html import unescape
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Iterable
 
 import bleach
@@ -15,12 +15,23 @@ from fastapi.concurrency import run_in_threadpool
 
 from app.config import get_settings
 from app.core import is_path_protected, normalize_article_path, safe_path_under_root
+from app.services.article_transfer import (
+    MAX_ARTICLE_BYTES,
+    TransferError,
+    build_archive,
+    content_signature,
+    free_path,
+    matches_export,
+    parse_batch,
+)
+from app.services.frontmatter import article_type, frontmatter_warning, meta_text, split_frontmatter
 
 logger = logging.getLogger(__name__)
 
-FRONTMATTER_PATTERN = re.compile(r"\A\ufeff?---[ \t]*\r?\n(.*?)(?:\r?\n)?^---[ \t]*(?:\r?\n|\Z)", re.DOTALL | re.MULTILINE)
 HTML_TAG_PATTERN = re.compile(r"<[^>]+>")
-EXCERPT_LENGTH = 120
+# 卡片拉大后显示更多正文
+EXCERPT_LENGTH = 500
+QUOTE_TITLE_LENGTH = 24
 
 MARKDOWN_EXTENSIONS = [
     "fenced_code",
@@ -73,44 +84,6 @@ class ArticleAuthenticationRequiredError(PermissionError):
     """Raised when an anonymous user requests a protected article."""
 
 
-# PyYAML 对非法的显式类型标记会抛出 AttributeError 或 KeyError
-FRONTMATTER_ERRORS = (yaml.YAMLError, ValueError, AttributeError, KeyError, RecursionError)
-
-
-def frontmatter_warning(content: str) -> str | None:
-    """Return a user-facing hint when the frontmatter block is not valid YAML."""
-    match = FRONTMATTER_PATTERN.match(content)
-    if match is None:
-        return None
-    try:
-        yaml.safe_load(match.group(1))
-    except FRONTMATTER_ERRORS:
-        return "开头的属性格式有误，已按正文显示；值中含冒号时请加引号"
-    return None
-
-
-def split_frontmatter(content: str) -> tuple[dict, str]:
-    """Split YAML frontmatter from the body; unparseable frontmatter stays in the body."""
-    match = FRONTMATTER_PATTERN.match(content)
-    if match is None:
-        return {}, content
-    try:
-        meta = yaml.safe_load(match.group(1))
-    except FRONTMATTER_ERRORS as exc:
-        logger.warning("文章属性解析失败，按正文显示: %s", exc)
-        return {}, content
-    if meta is None:
-        meta = {}
-    if not isinstance(meta, dict):
-        return {}, content
-    return meta, content[match.end():].lstrip("\r\n")
-
-
-def _meta_text(meta: dict, key: str) -> str:
-    value = meta.get(key)
-    return "" if value is None else str(value).strip()
-
-
 def _meta_timestamp(meta: dict) -> float | None:
     """Return the frontmatter date; plain dates use UTC noon so the day is stable across timezones."""
     value = meta.get("date")
@@ -137,22 +110,26 @@ def _read_summary(path: Path, mtime_ns: int, size: int) -> dict:
         logger.exception("文章读取失败: %s", path)
         content = ""
     meta, body = split_frontmatter(content)
-    is_poem = _meta_text(meta, "type").lower() == "poem"
+    kind = article_type(meta)
+    title = meta_text(meta, "title")
     lines: list[str] = []
     excerpt = ""
-    if is_poem:
+    if kind != "note":
         lines = [line.strip() for line in body.splitlines() if line.strip() and not line.startswith("#")]
+        if kind == "quote" and lines and not title:
+            title = lines[0][:QUOTE_TITLE_LENGTH]
     else:
         # 标题、代码和图片不进摘要
         text = re.sub(r"!\[[^\]]*\]\([^)]*\)|^```.*?^```[^\n]*$|^#{1,6} [^\n]*$", "", body, flags=re.DOTALL | re.MULTILINE)
         html = markdown.markdown(text[: EXCERPT_LENGTH * 10], extensions=["tables", "sane_lists"])
         excerpt = " ".join(unescape(HTML_TAG_PATTERN.sub(" ", html)).split())[:EXCERPT_LENGTH]
     return {
-        "title": _meta_text(meta, "title") or path.stem,
-        "type": "poem" if is_poem else "note",
+        "title": title or path.stem,
+        "type": kind,
         "excerpt": excerpt,
-        "author": _meta_text(meta, "author"),
-        "dynasty": _meta_text(meta, "dynasty"),
+        "author": meta_text(meta, "author"),
+        "dynasty": meta_text(meta, "dynasty"),
+        "source": meta_text(meta, "source"),
         "lines": lines,
         "created_time": _meta_timestamp(meta) or mtime_ns / 1e9,
     }
@@ -291,6 +268,83 @@ class ArticleService:
     async def delete_article_async(self, path: str) -> dict:
         """Run blocking article deletion off the event loop."""
         return await run_in_threadpool(self.delete_article, path)
+
+    def _transfer_index(self) -> dict[str, str]:
+        """Map every article path to its content signature."""
+        index = {}
+        for path in self.articles_dir.rglob("*.md"):
+            if not path.is_file():
+                continue
+            try:
+                index[path.relative_to(self.articles_dir).as_posix()] = content_signature(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError):
+                # 读不出内容时仍占用路径，避免导入覆盖
+                logger.exception("文章读取失败: %s", path)
+                index[path.relative_to(self.articles_dir).as_posix()] = ""
+        return index
+
+    def preview_import(self, kind: str, text: str, files: list[tuple[str, bytes]], today: date, protected_paths: Iterable[str]) -> list[dict]:
+        """Parse an import batch without writing anything."""
+        items = parse_batch(kind, text, files, self._transfer_index(), today)
+        return [{**item, "protected": bool(item["path"]) and is_path_protected(item["path"], protected_paths)} for item in items]
+
+    async def preview_import_async(self, *args) -> list[dict]:
+        """Run import parsing off the event loop."""
+        return await run_in_threadpool(self.preview_import, *args)
+
+    def import_articles(self, items: list[dict], protected_paths: Iterable[str]) -> dict:
+        """Write confirmed import items; one failure does not stop the others."""
+        created = overwritten = 0
+        failed = []
+        for item in items:
+            try:
+                path = normalize_article_path(item["path"])
+                if not path.endswith(".md") or not PurePosixPath(path).stem:
+                    raise ValueError("文章路径无效")
+                if len(item["content"].encode("utf-8")) > MAX_ARTICLE_BYTES:
+                    raise ValueError("单篇不能超过 2 MB")
+                target = safe_path_under_root(self.articles_dir, path)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if item["mode"] == "rename":
+                    siblings = {entry.relative_to(self.articles_dir.resolve()).as_posix() for entry in target.parent.glob("*.md")}
+                    renamed = free_path(path, siblings)
+                    # 私密规则可以只针对单个文件，换名后会变成公开
+                    if is_path_protected(path, protected_paths) and not is_path_protected(renamed, protected_paths):
+                        raise ValueError("另存后不再受私密保护，请改用覆盖或先调整受保护的目录")
+                    target = safe_path_under_root(self.articles_dir, renamed)
+                if item["mode"] == "overwrite":
+                    existed = target.exists()
+                    target.write_text(item["content"], encoding="utf-8")
+                    overwritten += existed
+                    created += not existed
+                else:
+                    # x 模式：预览之后新增的同名文章不会被覆盖
+                    with target.open("x", encoding="utf-8") as stream:
+                        stream.write(item["content"])
+                    created += 1
+            except FileExistsError:
+                failed.append({"path": item["path"], "message": "已有同名文章"})
+            except ValueError as exc:
+                failed.append({"path": item["path"], "message": str(exc)})
+            except OSError:
+                logger.exception("导入写入失败: %s", item["path"])
+                failed.append({"path": item["path"], "message": "写入失败"})
+        return {"created": created, "overwritten": overwritten, "failed": failed}
+
+    async def import_articles_async(self, items: list[dict], protected_paths: Iterable[str]) -> dict:
+        """Run import writes off the event loop."""
+        return await run_in_threadpool(self.import_articles, items, protected_paths)
+
+    def export_articles(self, types: list[str], folder: str | None, include_protected: bool, protected_paths: Iterable[str]) -> bytes:
+        """Pack the selected articles as a zip of original files."""
+        paths = [item["path"] for item in self.list_articles(protected_paths, include_protected) if matches_export(item, types, folder)]
+        if not paths:
+            raise TransferError("没有符合条件的内容")
+        return build_archive((path, (self.articles_dir / path).read_bytes()) for path in paths)
+
+    async def export_articles_async(self, *args) -> bytes:
+        """Run export packaging off the event loop."""
+        return await run_in_threadpool(self.export_articles, *args)
 
     @staticmethod
     def render_markdown(content: str) -> str:

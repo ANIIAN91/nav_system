@@ -9,9 +9,6 @@ from app.config import GITHUB_URL, VERSION
 ALLOWED_LINK_SIZES = {"small", "medium", "large"}
 
 
-HomePanelId = Literal["featured", "notes", "poem_1", "poem_2"]
-
-
 class HomeTabs(BaseModel):
     """首页顶部栏目的开关。"""
 
@@ -20,47 +17,55 @@ class HomeTabs(BaseModel):
     all: bool = True
     note: bool = True
     poem: bool = True
+    quote: bool = True
 
     @model_validator(mode="after")
     def require_one_tab(self) -> "HomeTabs":
-        if not (self.all or self.note or self.poem):
+        if not (self.all or self.note or self.poem or self.quote):
             raise ValueError("至少保留一个栏目")
         return self
 
 
-class HomePanel(BaseModel):
-    """首页展示框：显示状态和宽度（12 栏网格中的栏数）。"""
+class CardPlace(BaseModel):
+    """卡片位置：c 为 12 栏中的起始栏，y 为纵向次序坐标。"""
 
     model_config = ConfigDict(extra="forbid")
 
-    id: HomePanelId
-    visible: bool = True
-    width: Literal[4, 6, 8, 12]
+    c: int = Field(ge=0, le=11)
+    y: float = Field(ge=-1, le=10_000_000)
 
 
-def _default_panels() -> list[HomePanel]:
-    return [
-        HomePanel(id="featured", width=12),
-        HomePanel(id="notes", width=8),
-        HomePanel(id="poem_1", width=4),
-        HomePanel(id="poem_2", width=4),
-    ]
+class CardSize(BaseModel):
+    """卡片大小：w 为栏数，h 为像素高度，0 表示随内容。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    w: int = Field(ge=1, le=12)
+    h: int = Field(ge=0, le=4000)
 
 
 class HomeLayout(BaseModel):
-    """首页布局，panels 的顺序即显示顺序。"""
+    """首页布局，卡片以文章路径标识。"""
 
     model_config = ConfigDict(extra="forbid")
 
     tabs: HomeTabs = Field(default_factory=HomeTabs)
-    panels: list[HomePanel] = Field(default_factory=_default_panels)
+    # 按卡片默认栏数分别保存：宽屏 4、中等宽度 6、手机 12
+    places: dict[Literal["4", "6", "12"], dict[str, CardPlace]] = Field(default_factory=dict)
+    # 上次摆放时已有的文章，不在其中的视为新内容，排在最前
+    known: dict[Literal["4", "6", "12"], list[str]] = Field(default_factory=dict)
+    sizes: dict[str, CardSize] = Field(default_factory=dict)
+    hidden: list[str] = Field(default_factory=list)
 
-    @field_validator("panels")
-    @classmethod
-    def require_every_panel_once(cls, value: list[HomePanel]) -> list[HomePanel]:
-        if sorted(panel.id for panel in value) != sorted(HomePanelId.__args__):
-            raise ValueError("每个展示框必须出现且只出现一次")
-        return value
+    def restricted_to(self, paths: set[str]) -> "HomeLayout":
+        """Return a copy that only mentions the given article paths."""
+        return HomeLayout(
+            tabs=self.tabs,
+            places={key: {path: place for path, place in cards.items() if path in paths} for key, cards in self.places.items()},
+            known={key: [path for path in known if path in paths] for key, known in self.known.items()},
+            sizes={path: size for path, size in self.sizes.items() if path in paths},
+            hidden=[path for path in self.hidden if path in paths],
+        )
 
 
 class PublicSiteSettingsBase(BaseModel):

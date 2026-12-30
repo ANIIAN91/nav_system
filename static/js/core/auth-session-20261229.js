@@ -1,4 +1,4 @@
-import { endpoints } from "./endpoints.js";
+import { endpoints } from "./endpoints.js?v=20261229";
 
 let unauthorizedHandler = null;
 
@@ -23,7 +23,7 @@ export async function apiFetch(
     const requestHeaders = { "X-Nav-Request": "1", ...headers };
     if (json !== undefined) {
         requestHeaders["Content-Type"] = "application/json";
-    } else if (body !== undefined && !requestHeaders["Content-Type"]) {
+    } else if (body !== undefined && !(body instanceof FormData) && !requestHeaders["Content-Type"]) {
         requestHeaders["Content-Type"] = "application/json";
     }
 

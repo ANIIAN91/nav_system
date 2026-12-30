@@ -4,6 +4,8 @@
 const SUPPORTS_LENS = /Chrome\//.test(navigator.userAgent);
 const SVG_NS = "http://www.w3.org/2000/svg";
 
+const SCENE_BLUR_SCALE = 0.25;
+
 let lensDefs = null;
 let lensCounter = 0;
 let lensObserver = null;
@@ -111,6 +113,23 @@ function drawScene() {
         context.fillRect(0, base - 1, width, height);
         context.restore();
     });
+    updateSceneBlur(canvas);
+}
+
+// 卡片背后只有固定的山水图，预先模糊一次供所有卡片共用，避免滚动时逐张实时模糊
+function updateSceneBlur(scene) {
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    // 不支持画布滤镜的浏览器（Safari）保留实时模糊
+    if (!("filter" in context)) return;
+    canvas.width = Math.ceil(window.innerWidth * SCENE_BLUR_SCALE);
+    canvas.height = Math.ceil(window.innerHeight * SCENE_BLUR_SCALE);
+    // 先铺一层未模糊的底图，否则边缘会变透明
+    context.drawImage(scene, 0, 0, canvas.width, canvas.height);
+    context.filter = `blur(${22 * SCENE_BLUR_SCALE}px) saturate(1.6)`;
+    context.drawImage(scene, 0, 0, canvas.width, canvas.height);
+    document.body.style.setProperty("--scene-blur", `url(${canvas.toDataURL()})`);
+    document.body.classList.add("has-scene-blur");
 }
 
 // 位移图：中性灰处不偏移，越靠近边缘，背景取样越向内弯折
@@ -215,7 +234,8 @@ function initPointerLight() {
         if (frame || event.pointerType === "touch") return;
         frame = requestAnimationFrame(() => {
             frame = 0;
-            const items = [...document.querySelectorAll(".glass")].map((element) => [element, element.getBoundingClientRect()]);
+            const items = [...document.querySelectorAll(".glass")].map((element) => [element, element.getBoundingClientRect()])
+                .filter(([, rect]) => rect.bottom > -50 && rect.top < window.innerHeight + 50);
             items.forEach(([element, rect]) => {
                 element.style.setProperty("--light-x", `${event.clientX - rect.left}px`);
                 element.style.setProperty("--light-y", `${event.clientY - rect.top}px`);

@@ -100,6 +100,9 @@
                         <div class="manage-section-actions">
                             <button type="button" id="new-article-btn" class="btn btn-primary">新建笔记</button>
                             <button type="button" id="new-poem-btn" class="btn btn-primary">新建诗词</button>
+                            <button type="button" id="new-quote-btn" class="btn btn-primary">新建句子</button>
+                            <button type="button" id="import-articles-btn" class="btn btn-secondary">批量导入</button>
+                            <button type="button" id="export-articles-btn" class="btn btn-secondary">导出</button>
                             <button type="button" id="refresh-articles-btn" class="btn btn-secondary">刷新</button>
                         </div>
                     </div>
@@ -388,6 +391,55 @@
                 <button type="submit" id="save-article-btn" class="btn btn-primary">保存</button>
                 <button type="button" id="delete-article-btn" class="btn btn-danger">删除文章</button>
             </div>
+        </form>
+    </div>
+</div>
+
+<!-- 批量导入弹窗 -->
+<div id="article-import-modal" class="modal" role="dialog" aria-labelledby="article-import-title" aria-modal="true">
+    <div class="modal-content transfer-modal">
+        <button type="button" class="close" aria-label="关闭">&times;</button>
+        <h2 id="article-import-title">批量导入</h2>
+        <div class="import-kinds" id="import-kinds" role="group" aria-label="内容类型">
+            <button type="button" class="btn btn-secondary" data-kind="quote">句子</button>
+            <button type="button" class="btn btn-secondary" data-kind="poem">诗词</button>
+            <button type="button" class="btn btn-secondary" data-kind="note">笔记</button>
+            <label class="btn btn-secondary import-file-label">选择文件
+                <input type="file" id="import-file-input" multiple accept=".md,.txt,.zip">
+            </label>
+        </div>
+        <div class="form-group">
+            <textarea id="import-text" aria-label="粘贴内容" rows="8"></textarea>
+            <small class="form-help">可多选 .md、.txt 或 .zip；.md 按文件中的类型导入。</small>
+        </div>
+        <div class="import-files" id="import-files"></div>
+        <ul class="import-items" id="import-items"></ul>
+        <div class="transfer-footer">
+            <span id="import-summary" role="status"></span>
+            <button type="button" id="import-submit" class="btn btn-primary">导入</button>
+        </div>
+    </div>
+</div>
+
+<!-- 导出弹窗 -->
+<div id="article-export-modal" class="modal" role="dialog" aria-labelledby="article-export-title" aria-modal="true">
+    <div class="modal-content">
+        <button type="button" class="close" aria-label="关闭">&times;</button>
+        <h2 id="article-export-title">导出</h2>
+        <form id="article-export-form">
+            <div class="form-group checkbox-group" id="export-types" role="group" aria-label="内容类型">
+                <label><input type="checkbox" value="note" checked>笔记</label>
+                <label><input type="checkbox" value="poem" checked>诗词</label>
+                <label><input type="checkbox" value="quote" checked>句子</label>
+            </div>
+            <div class="form-group">
+                <label for="export-folder">目录</label>
+                <select id="export-folder"></select>
+            </div>
+            <div class="form-group checkbox-group">
+                <label><input type="checkbox" id="export-protected">包含私密内容</label>
+            </div>
+            <button type="submit" id="export-submit" class="btn btn-primary">导出</button>
         </form>
     </div>
 </div>

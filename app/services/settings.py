@@ -88,7 +88,7 @@ class SettingsService:
         row.timezone = normalized["timezone"]
         row.github_url = normalized["github_url"]
         row.private_mode = normalized["private_mode"]
-        row.home_layout_json = json.dumps(normalized["home_layout"])
+        row.home_layout_json = json.dumps(normalized["home_layout"], ensure_ascii=False)
         row.protected_article_paths_json = json.dumps(
             normalized["protected_article_paths"], ensure_ascii=False
         )

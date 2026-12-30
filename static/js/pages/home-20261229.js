@@ -7,17 +7,20 @@ import {
     revokeSession,
     setRememberedUsername,
     setUnauthorizedHandler,
-} from "../core/auth-session-20261103.js";
-import { endpoints } from "../core/endpoints.js?v=20261103";
+} from "../core/auth-session-20261229.js";
+import { endpoints } from "../core/endpoints.js?v=20261229";
 import {
+    getManagedArticles,
     initArticleManager,
     loadManageArticles,
     loadManageFolders,
+    refreshAfterContentChange,
     refreshArticleManagerData,
 } from "./home/article-manager-20261229.js";
 import { initArticleSheet, maybeOpenArticleFromLocation, openArticleSheet } from "./home/article-sheet-20261229.js";
 import { getMatchingArticles, initBoard, updateBoard } from "./home/board-20261229.js";
 import { initGlass } from "./home/glass-20261229.js";
+import { initTransfer } from "./home/transfer-20261229.js";
 import { closeModal, initModalSystem, openModal } from "../ui/modal.js";
 import { initTheme, toggleTheme } from "../ui/theme.js";
 import { showToast } from "../ui/toast.js?v=20261103";
@@ -34,6 +37,8 @@ const state = {
     links: { categories: [] },
     articles: [],
     settings: { link_size: "medium", protected_article_paths: [] },
+    // 是否已取得包含私密文章的完整布局
+    fullLayoutLoaded: false,
     // 侧栏中展开的分类；null 表示尚未初始化，默认展开第一个
     openCategories: null,
     searchTerm: "",
@@ -234,7 +239,7 @@ async function loadArticles(options = {}) {
         await maybeOpenArticleFromLocation(state.articles);
     } catch (error) {
         console.error("加载文章失败:", error);
-        showToast("加载笔记和诗词失败", "error");
+        showToast("加载内容失败", "error");
     }
 }
 
@@ -464,6 +469,7 @@ function loadSavedCredentials() {
 function clearAuthState() {
     state.authenticated = false;
     state.username = null;
+    state.fullLayoutLoaded = false;
     setEditMode(false);
     // 立即移除私密内容，不依赖随后的重新加载成功
     state.links = { categories: [] };
@@ -749,7 +755,7 @@ function parseBookmarksHtml(html) {
     };
 }
 
-// 搜索框回车：依次打开首个匹配的链接、笔记或诗词，都没有时使用搜索引擎
+// 搜索框回车：依次打开首个匹配的链接、笔记、诗词或句子，都没有时使用搜索引擎
 function openFirstSearchResult() {
     const term = (state.searchTerm || '').trim();
     if (!term) return;
@@ -981,10 +987,14 @@ async function reorderLink(id, direction) {
 // 加载站点设置
 async function loadSettings(options = {}) {
     try {
-        const response = await api(endpoints.settings.get(), options);
+        // 公开设置不含私密文章的布局，登录后读取完整设置
+        const isAdmin = state.authenticated;
+        const url = isAdmin ? endpoints.settings.admin() : endpoints.settings.get();
+        const response = await api(url, options);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const settings = await response.json();
 
+        state.fullLayoutLoaded = isAdmin && state.authenticated;
         // 保存到状态
         state.settings = settings;
 
@@ -1064,6 +1074,8 @@ async function loadAdminSettings() {
 // 保存首页布局，返回是否成功
 async function saveHomeLayout(layout) {
     try {
+        // 公开布局缺少私密文章，用它保存会丢失这些卡片的设置
+        if (!state.fullLayoutLoaded) throw new Error("首页布局尚未加载完成，请刷新页面后再编辑");
         const response = await api(endpoints.settings.update(), {
             method: 'PUT',
             body: JSON.stringify({ home_layout: layout })
@@ -1122,6 +1134,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         refreshHomepage: loadArticles,
         openArticleSheet,
     });
+    initTransfer({ getArticles: getManagedArticles, onImported: refreshAfterContentChange });
     // 清理旧版本存储在浏览器中的 Token 和密码
     cleanupLegacyCredentialStorage();
     state.pendingAdd = readPendingAdd();

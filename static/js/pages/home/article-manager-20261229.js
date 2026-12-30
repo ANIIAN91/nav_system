@@ -1,5 +1,5 @@
-import { endpoints } from "../../core/endpoints.js";
-import { apiFetch, parseJson } from "../../core/auth-session-20261103.js";
+import { endpoints } from "../../core/endpoints.js?v=20261229";
+import { apiFetch, parseJson } from "../../core/auth-session-20261229.js";
 import { closeModal, openModal } from "../../ui/modal.js";
 import { showToast } from "../../ui/toast.js";
 
@@ -9,6 +9,12 @@ const state = {
     refreshHomepage: null,
     openArticleSheet: null,
     editorMode: "edit",
+};
+
+const NEW_ARTICLES = {
+    note: { title: "新建笔记", folder: "notes/", fields: "title: \n" },
+    poem: { title: "新建诗词", folder: "poems/", fields: "title: \nauthor: \ndynasty: \n" },
+    quote: { title: "新建句子", folder: "quotes/", fields: "author: \nsource: \n" },
 };
 
 let initialized = false;
@@ -185,7 +191,9 @@ export async function refreshArticleManagerData() {
     await Promise.all([loadManageArticles(), loadManageFolders()]);
 }
 
-async function refreshAfterContentChange() {
+export const getManagedArticles = () => state.articles;
+
+export async function refreshAfterContentChange() {
     await Promise.all([loadManageArticles(), loadManageFolders()]);
     if (typeof state.refreshHomepage === "function") {
         await state.refreshHomepage();
@@ -195,12 +203,12 @@ async function refreshAfterContentChange() {
 function openCreateArticleModal(type) {
     const now = new Date();
     const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
-    const poemFields = type === "poem" ? "author: \ndynasty: \n" : "";
+    const template = NEW_ARTICLES[type];
     setArticleEditorState({
         mode: "create",
-        path: type === "poem" ? "poems/" : "notes/",
-        content: `---\ntype: ${type}\ntitle: \n${poemFields}date: ${today}\n---\n\n`,
-        title: type === "poem" ? "新建诗词" : "新建笔记",
+        path: template.folder,
+        content: `---\ntype: ${type}\n${template.fields}date: ${today}\n---\n\n`,
+        title: template.title,
     });
     openModal("edit-article-modal");
 }
@@ -337,6 +345,7 @@ async function deleteFolder(name) {
 function bindArticleManagerEvents() {
     document.getElementById("new-article-btn")?.addEventListener("click", () => openCreateArticleModal("note"));
     document.getElementById("new-poem-btn")?.addEventListener("click", () => openCreateArticleModal("poem"));
+    document.getElementById("new-quote-btn")?.addEventListener("click", () => openCreateArticleModal("quote"));
     document.getElementById("refresh-articles-btn")?.addEventListener("click", loadManageArticles);
     document.getElementById("refresh-folders-btn")?.addEventListener("click", loadManageFolders);
 

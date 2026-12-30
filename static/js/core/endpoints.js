@@ -52,6 +52,9 @@ export const endpoints = {
         detail: (path) => `${API_PREFIX}/articles/${encodePathSegments(path)}`,
         update: (path) => `${API_PREFIX}/articles/${encodePathSegments(path)}`,
         remove: (path) => `${API_PREFIX}/articles/${encodePathSegments(path)}`,
+        importPreview: () => `${API_PREFIX}/articles/import/preview`,
+        importItems: () => `${API_PREFIX}/articles/import`,
+        exportItems: () => `${API_PREFIX}/articles/export`,
     },
     folders: {
         list: () => `${API_PREFIX}/folders`,

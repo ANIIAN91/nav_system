@@ -1,6 +1,9 @@
 """Repository adapters over the existing service layer."""
 
+from datetime import date
+
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.services.articles import ArticleService
 from app.services.folders import FolderService
 from app.services.log import LogService
@@ -33,6 +36,28 @@ class FileArticleRepository:
 
     async def delete_article_async(self, path: str) -> dict:
         return await self.service.delete_article_async(path)
+
+    async def preview_import_async(
+        self,
+        kind: str,
+        text: str,
+        files: list[tuple[str, bytes]],
+        today: date,
+        protected_paths: list[str],
+    ) -> list[dict]:
+        return await self.service.preview_import_async(kind, text, files, today, protected_paths)
+
+    async def import_articles_async(self, items: list[dict], protected_paths: list[str]) -> dict:
+        return await self.service.import_articles_async(items, protected_paths)
+
+    async def export_articles_async(
+        self,
+        types: list[str],
+        folder: str | None,
+        include_protected: bool,
+        protected_paths: list[str],
+    ) -> bytes:
+        return await self.service.export_articles_async(types, folder, include_protected, protected_paths)
 
 
 class FileFolderRepository:

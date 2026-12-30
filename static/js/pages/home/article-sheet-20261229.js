@@ -1,7 +1,7 @@
-import { endpoints } from "../../core/endpoints.js";
-import { apiFetch, parseJson } from "../../core/auth-session-20261103.js";
+import { endpoints } from "../../core/endpoints.js?v=20261229";
+import { apiFetch, parseJson } from "../../core/auth-session-20261229.js";
 import { openModal } from "../../ui/modal.js";
-import { poemByline } from "./board-20261229.js";
+import { articleByline } from "./board-20261229.js";
 
 let currentArticlePath = null;
 
@@ -30,15 +30,17 @@ function setSheetMeta(article = {}) {
     const titleEl = document.getElementById("article-sheet-title");
     const dateEl = document.getElementById("article-sheet-date");
     const visibilityEl = document.getElementById("article-sheet-visibility");
+    const isVerse = article.type === "poem" || article.type === "quote";
 
     if (categoryEl) {
-        categoryEl.textContent = article.type === "poem"
-            ? poemByline(article)
+        categoryEl.textContent = isVerse
+            ? articleByline(article)
             : (article.category || "").split("/").filter(Boolean).pop() || "";
     }
-    document.getElementById("article-sheet-content")?.classList.toggle("is-poem", article.type === "poem");
+    document.getElementById("article-sheet-content")?.classList.toggle("is-poem", isVerse);
     if (titleEl) {
-        titleEl.textContent = article.title || "文章";
+        // 句子的标题就是正文开头，不重复显示
+        titleEl.textContent = article.type === "quote" ? "句子" : article.title || "文章";
     }
     if (dateEl) {
         dateEl.textContent = formatArticleDate(article.created_time) || "--";

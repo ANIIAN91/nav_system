@@ -1,5 +1,6 @@
 """Repository, domain-service, and unit-of-work ports."""
 
+from datetime import date
 from typing import Any, Protocol
 
 from app.schemas.site_settings import SiteSettingsUpdateRequest
@@ -95,6 +96,22 @@ class ArticleRepository(Protocol):
     ) -> dict: ...
     async def update_article_async(self, path: str, content: str) -> dict: ...
     async def delete_article_async(self, path: str) -> dict: ...
+    async def preview_import_async(
+        self,
+        kind: str,
+        text: str,
+        files: list[tuple[str, bytes]],
+        today: date,
+        protected_paths: list[str],
+    ) -> list[dict]: ...
+    async def import_articles_async(self, items: list[dict], protected_paths: list[str]) -> dict: ...
+    async def export_articles_async(
+        self,
+        types: list[str],
+        folder: str | None,
+        include_protected: bool,
+        protected_paths: list[str],
+    ) -> bytes: ...
 
 
 class FolderRepository(Protocol):

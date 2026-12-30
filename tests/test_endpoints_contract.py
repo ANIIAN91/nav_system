@@ -56,7 +56,7 @@ def test_legacy_article_page_bundle_removed():
 def test_home_page_logout_uses_revoke_flow():
     """Browser logout should continue to call the shared revoke flow."""
     home_js = Path("static/js/pages/home-20261229.js").read_text(encoding="utf-8")
-    auth_js = Path("static/js/core/auth-session-20261103.js").read_text(encoding="utf-8")
+    auth_js = Path("static/js/core/auth-session-20261229.js").read_text(encoding="utf-8")
 
     assert 'revokeSession' in home_js
     assert 'await revokeSession();' in home_js

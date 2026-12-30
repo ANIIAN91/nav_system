@@ -6,8 +6,11 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.application.errors import BadRequestError, ForbiddenError, NotFoundError, UnauthorizedError
 from app.application.ports import UnitOfWork
+from app.core import is_path_protected, normalize_article_path
+from app.schemas.site_settings import SiteSettingsUpdateRequest
 from app.services.article_transfer import TransferError
 from app.services.articles import ArticleAuthenticationRequiredError
+from app.utils.cache import invalidate_settings_cache
 
 logger = logging.getLogger(__name__)
 
@@ -166,9 +169,40 @@ class RenameFolderUseCase:
     def __init__(self, uow: UnitOfWork):
         self.uow = uow
 
-    async def execute(self, name: str, new_name: str, username: str) -> dict:
+    async def _rename(self, name: str, new_name: str) -> dict:
+        protected = (await self.uow.settings.get_settings(use_cache=False))["protected_article_paths"]
+        renamed = self._rename_protected(protected, normalize_article_path(name), normalize_article_path(new_name))
+        if renamed != protected:
+            # 先保护新位置再移动文件，私密内容不会短暂公开
+            await self._save_protected([*protected, *renamed])
         try:
             result = await self.uow.folders.rename_folder_async(name, new_name)
+        except Exception:
+            if renamed != protected:
+                await self._save_protected(protected)
+            raise
+        if renamed != protected:
+            await self._save_protected(renamed)
+        return result
+
+    async def _save_protected(self, paths: list[str]) -> None:
+        await self.uow.settings.update_settings(SiteSettingsUpdateRequest(protected_article_paths=paths))
+        await self.uow.commit()
+        invalidate_settings_cache()
+
+    @staticmethod
+    def _rename_protected(protected: list[str], folder: str, new_folder: str) -> list[str]:
+        """Protected paths after the rename: a private folder stays private wherever it moves."""
+        if not folder or not new_folder:
+            return protected
+        renamed = [new_folder + path[len(folder):] if is_path_protected(path, [folder]) else path for path in protected]
+        if is_path_protected(folder, protected) and not is_path_protected(new_folder, renamed):
+            renamed.append(new_folder)
+        return renamed
+
+    async def execute(self, name: str, new_name: str, username: str) -> dict:
+        try:
+            result = await self._rename(name, new_name)
         except ValueError as exc:
             raise BadRequestError(str(exc)) from exc
         except FileExistsError as exc:

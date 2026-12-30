@@ -60,3 +60,49 @@ async def test_folder_api_rejects_root_delete(client, auth_headers, isolated_art
     assert response.status_code != 200
     assert isolated_articles_dir.exists()
     assert (isolated_articles_dir / "hello.md").exists()
+
+
+async def _protect(client, auth_headers, path):
+    response = await client.put("/api/v1/settings", json={"protected_article_paths": [path]}, headers=auth_headers)
+    assert response.status_code == 200
+
+
+async def _protected_paths(client, auth_headers):
+    return (await client.get("/api/v1/settings/admin", headers=auth_headers)).json()["protected_article_paths"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "protected, name, new_name, expected",
+    [
+        ("secret", "secret", "diary", ["diary"]),
+        ("top", "top/sub", "open", ["top", "open"]),
+        ("secret/a.md", "secret", "diary", ["diary/a.md"]),
+        ("other", "notes", "archive", ["other"]),
+    ],
+)
+async def test_renaming_a_folder_keeps_its_privacy(client, auth_headers, isolated_articles_dir, protected, name, new_name, expected):
+    """Private content stays private after a rename and public content stays public."""
+    (isolated_articles_dir / name).mkdir(parents=True)
+    (isolated_articles_dir / name / "a.md").write_text("# A", encoding="utf-8")
+    await _protect(client, auth_headers, protected)
+
+    response = await client.put(f"/api/v1/folders/{name}", json={"new_name": new_name}, headers=auth_headers)
+
+    assert response.status_code == 200
+    assert await _protected_paths(client, auth_headers) == expected
+    anonymous = await client.get(f"/api/v1/articles/{new_name}/a.md")
+    assert anonymous.status_code == (200 if protected == "other" else 401)
+
+
+@pytest.mark.asyncio
+async def test_failed_rename_leaves_protected_paths_unchanged(client, auth_headers, isolated_articles_dir):
+    """A rejected rename must not change which paths are private."""
+    for name in ("secret", "taken"):
+        (isolated_articles_dir / name).mkdir()
+    await _protect(client, auth_headers, "secret")
+
+    response = await client.put("/api/v1/folders/secret", json={"new_name": "taken"}, headers=auth_headers)
+
+    assert response.status_code == 400
+    assert await _protected_paths(client, auth_headers) == ["secret"]

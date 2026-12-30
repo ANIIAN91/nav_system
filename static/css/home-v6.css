@@ -1,7 +1,7 @@
 body.home-v6 {
     --home-bg: #0d2b3a;
     --home-surface: transparent;
-    --home-surface-alt: rgba(13, 33, 43, 0.82);
+    --home-surface-alt: rgba(13, 33, 43, 0.985);
     --home-card: rgba(255, 255, 255, 0.07);
     --home-icon-surface: #c9d5d4;
     --home-border: rgba(255, 255, 255, 0.12);
@@ -27,7 +27,7 @@ body.home-v6 {
 
 html[data-theme="light"] body.home-v6 {
     --home-bg: #c9e0da;
-    --home-surface-alt: rgba(243, 250, 249, 0.84);
+    --home-surface-alt: rgba(243, 250, 249, 0.985);
     --home-card: rgba(255, 255, 255, 0.42);
     --home-icon-surface: rgba(255, 255, 255, 0.72);
     --home-border: rgba(16, 40, 47, 0.14);
@@ -121,10 +121,18 @@ body.home-v6 .modal {
     padding: 24px;
     overflow-y: auto;
     background: rgba(5, 24, 32, 0.34);
+    -webkit-backdrop-filter: blur(var(--modal-blur, 20px));
+    backdrop-filter: blur(var(--modal-blur, 20px));
 }
 
 body.home-v6 .modal.active {
     display: flex;
+}
+
+/* 弹窗叠加时只由最上层虚化，避免重复计算 */
+body.home-v6 .modal.active:has(~ .modal.active) {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
 }
 
 body.modal-open.home-v6 {
@@ -139,8 +147,6 @@ body.home-v6 .modal-content {
     padding: 28px;
     border-radius: 30px;
     background: var(--home-surface-alt);
-    backdrop-filter: blur(30px) saturate(1.7);
-    -webkit-backdrop-filter: blur(30px) saturate(1.7);
     border: 1px solid var(--home-border);
     box-shadow: var(--home-shadow);
     overflow: hidden;
@@ -306,6 +312,20 @@ body.home-v6 .form-actions {
 
 body.home-v6 .input-action-btn {
     margin-top: 8px;
+}
+
+body.home-v6 .form-group input[type="range"] {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    accent-color: var(--home-accent);
+    cursor: pointer;
+}
+
+body.home-v6 .form-group input[type="range"]:focus-visible {
+    outline: 2px solid var(--home-accent);
+    outline-offset: 4px;
 }
 
 body.home-v6 .form-help {

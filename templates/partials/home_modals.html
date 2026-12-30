@@ -151,6 +151,11 @@
                             </select>
                         </div>
                         <div class="form-group">
+                            <label for="modal-blur">弹窗背景虚化 <output id="modal-blur-value" for="modal-blur"></output></label>
+                            <input type="range" id="modal-blur" name="modal_blur" min="0" max="40" step="1">
+                            <small class="form-help">0 为不虚化，拖动时可直接看到效果</small>
+                        </div>
+                        <div class="form-group">
                             <label for="timezone">时区设置</label>
                             <select id="timezone" name="timezone">
                                 <option value="Asia/Shanghai">中国 - 北京时间 (UTC+8)</option>

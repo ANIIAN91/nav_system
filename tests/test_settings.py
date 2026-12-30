@@ -92,6 +92,7 @@ def _layout(**changes):
         "known": {"4": ["notes/a.md", "private/日记.md"]},
         "sizes": {"private/日记.md": {"w": 6, "h": 300}, "notes/a.md": {"w": 8, "h": 0}},
         "hidden": ["private/日记.md", "notes/b.md"],
+        "modal_blur": 8,
         **changes,
     }
 
@@ -100,7 +101,7 @@ def _layout(**changes):
 async def test_home_layout_round_trip_hides_protected_paths_from_visitors(client, auth_headers, isolated_articles_dir):
     """Visitors get the saved layout without protected article paths; the owner gets all of it."""
     default = (await client.get("/api/v1/settings")).json()["home_layout"]
-    assert default == {"tabs": {"all": True, "note": True, "poem": True, "quote": True}, "places": {}, "known": {}, "sizes": {}, "hidden": []}
+    assert default == {"tabs": {"all": True, "note": True, "poem": True, "quote": True}, "places": {}, "known": {}, "sizes": {}, "hidden": [], "modal_blur": 20}
 
     for path in ("notes/a.md", "notes/b.md", "private/日记.md"):
         (isolated_articles_dir / path).parent.mkdir(exist_ok=True)
@@ -134,6 +135,8 @@ async def test_home_layout_round_trip_hides_protected_paths_from_visitors(client
     {"places": {"4": {"a.md": {"c": 12, "y": 0}}}},
     {"sizes": {"a.md": {"w": 13, "h": 0}}},
     {"sizes": {"a.md": {"w": 4, "h": 9000}}},
+    {"modal_blur": -1},
+    {"modal_blur": 41},
     {"video": True},
 ])
 async def test_home_layout_rejects_invalid_values(client, auth_headers, changes):

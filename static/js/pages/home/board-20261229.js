@@ -483,6 +483,14 @@ function handleKeyDown(event) {
     }
 }
 
+// 虚化度与布局存在一起，经同一队列保存，避免互相覆盖；返回是否成功
+export async function saveModalBlur(value) {
+    if (state.layout.modal_blur === value) return true;
+    changeLayout((layout) => { layout.modal_blur = value; });
+    await saveQueue;
+    return savedLayout.modal_blur === value;
+}
+
 export function updateBoard({ layout, ...changes }) {
     if (changes.searchTerm !== undefined && changes.searchTerm !== state.searchTerm) shownCount = BATCH;
     Object.assign(state, changes);

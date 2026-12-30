@@ -1015,8 +1015,15 @@ body.home-v6 #article-export-form .checkbox-group {
 
 @media (prefers-reduced-transparency: reduce) {
     .home-v6 .glass.glass.glass.glass.glass,
-    .home-v6 .modal-content {
+    body.home-v6 .modal-content {
         background: var(--home-bg);
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+
+    body.home-v6 .modal {
+        background: rgba(5, 24, 32, 0.86);
+        -webkit-backdrop-filter: none;
         backdrop-filter: none;
     }
 }

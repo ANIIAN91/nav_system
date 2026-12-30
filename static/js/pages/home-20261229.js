@@ -19,6 +19,7 @@ import {
 } from "./home/article-manager-20261229.js";
 import { initArticleSheet, maybeOpenArticleFromLocation, openArticleSheet } from "./home/article-sheet-20261229.js";
 import { getMatchingArticles, initBoard, saveModalBlur, updateBoard } from "./home/board-20261229.js";
+import { initCompose, openCompose } from "./home/compose-20261230.js";
 import { initGlass } from "./home/glass-20261229.js";
 import { initTransfer } from "./home/transfer-20261229.js";
 import { closeModal, initModalSystem, openModal } from "../ui/modal.js";
@@ -34,6 +35,7 @@ const state = {
     editMode: false,
     pendingAdd: null,
     pendingAddFromBookmarklet: false,
+    pendingCompose: false,
     links: { categories: [] },
     articles: [],
     settings: { link_size: "medium", protected_article_paths: [] },
@@ -203,6 +205,7 @@ function updateUI() {
     const editModeBtn = document.getElementById('edit-mode-btn');
 
     editModeBtn.hidden = !state.authenticated;
+    document.getElementById('compose-btn').hidden = !state.authenticated;
     if (state.authenticated) {
         loginBtn.hidden = true;
         logoutBtn.hidden = false;
@@ -452,6 +455,7 @@ async function login(username, password, rememberUsername, keepLoggedIn) {
         closeModal('login-modal');
         await refreshHomeData();
         openPendingAdd();
+        await openPendingCompose();
     } catch (error) {
         document.getElementById('login-error').textContent = error.message;
     }
@@ -657,6 +661,28 @@ function openPendingAdd() {
         return;
     }
     openQuickAddModal(null, prefill);
+}
+
+// 随手发：/?compose=1 打开后直接进入输入框
+function readPendingCompose() {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('compose') === '1';
+}
+
+async function startCompose() {
+    // 私密目录只在管理设置中返回
+    if (!await loadAdminSettings()) return;
+    openCompose();
+}
+
+async function openPendingCompose() {
+    if (!state.pendingCompose) return;
+    state.pendingCompose = false;
+    await startCompose();
+}
+
+function getPrivateFolder() {
+    return (state.settings.protected_article_paths || []).find((path) => path && !path.endsWith('.md')) || '';
 }
 
 function initBookmarklet() {
@@ -1146,12 +1172,30 @@ document.addEventListener('DOMContentLoaded', async () => {
     state.pendingAdd = readPendingAdd();
     state.pendingAddFromBookmarklet = Boolean(state.pendingAdd);
     initBookmarklet();
+    state.pendingCompose = readPendingCompose();
+    initCompose({
+        start: startCompose,
+        getPrivateFolder,
+        onChanged: refreshAfterContentChange,
+        onSessionExpired: () => {
+            state.pendingCompose = true;
+            closeModal('compose-modal');
+            openLoginModal();
+        },
+    });
     await refreshSession();
     updateUI();
     await refreshHomeData();
     if (state.pendingAdd) {
         if (state.authenticated) {
             openPendingAdd();
+        } else {
+            openLoginModal();
+        }
+    }
+    if (state.pendingCompose) {
+        if (state.authenticated) {
+            await openPendingCompose();
         } else {
             openLoginModal();
         }
@@ -1192,6 +1236,13 @@ document.addEventListener('DOMContentLoaded', async () => {
             setDrawer(true);
             searchInput?.focus();
             searchInput?.select();
+            return;
+        }
+
+        if (state.authenticated && !isTypingContext && !event.metaKey && !event.ctrlKey && !event.altKey
+            && event.key.toLowerCase() === "n" && !document.querySelector(".modal.active")) {
+            event.preventDefault();
+            startCompose();
             return;
         }
 

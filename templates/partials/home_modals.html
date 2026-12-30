@@ -328,6 +328,31 @@
     </div>
 </div>
 
+<!-- 随手发弹窗 -->
+<div id="compose-modal" class="modal" role="dialog" aria-labelledby="compose-modal-title" aria-modal="true">
+    <div class="modal-content">
+        <button type="button" class="close" aria-label="关闭">&times;</button>
+        <h2 id="compose-modal-title">随手发</h2>
+        <form id="compose-form">
+            <div class="import-kinds" id="compose-kinds" role="group" aria-label="内容类型">
+                <button type="button" class="btn btn-secondary" data-kind="quote">句子</button>
+                <button type="button" class="btn btn-secondary" data-kind="poem">诗词</button>
+                <button type="button" class="btn btn-secondary" data-kind="note">笔记</button>
+            </div>
+            <div class="form-group">
+                <textarea id="compose-text" rows="3" aria-label="内容"></textarea>
+            </div>
+            <div class="compose-foot">
+                <div class="checkbox-group" id="compose-private-group" hidden>
+                    <label><input type="checkbox" id="compose-private">私密</label>
+                </div>
+                <button type="submit" id="compose-submit" class="btn btn-primary" disabled>发布</button>
+            </div>
+            <p class="error" id="compose-error" role="alert"></p>
+        </form>
+    </div>
+</div>
+
 <!-- 快速添加弹窗 -->
 <div id="quick-add-modal" class="modal" role="dialog" aria-labelledby="quick-add-modal-title" aria-modal="true">
     <div class="modal-content">

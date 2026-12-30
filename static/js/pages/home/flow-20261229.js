@@ -23,9 +23,10 @@ export const minColumns = (width) => Math.ceil(MIN_WIDTH / (width / COLUMNS));
 export const byPosition = (a, b) => a.y - b.y || a.c - b.c;
 
 // 已指定栏位的卡片贴到上方卡片下面；没有指定的找最靠上、其次最靠左的空位
-export function packCards(cards) {
-    const placed = [];
-    const positions = new Map();
+// existing 为已经排好的位置，只计算新增的卡片
+export function packCards(cards, existing = new Map()) {
+    const placed = [...existing.values()].sort((a, b) => a.y - b.y);
+    const positions = new Map(existing);
     cards.forEach((card) => {
         const w = Math.min(COLUMNS, card.w);
         let best = null;
@@ -53,16 +54,14 @@ export function packCards(cards) {
     return positions;
 }
 
-export function applyPositions(flow, positions, skipId = null) {
-    let bottom = 0;
-    [...flow.children].forEach((cell) => {
+export function applyPositions(flow, positions, skipId = null, cells = [...flow.children]) {
+    cells.forEach((cell) => {
         const position = positions.get(cell.dataset.path);
-        if (!position) return;
-        bottom = Math.max(bottom, position.y + position.r);
-        if (position.id === skipId) return;
+        if (!position || position.id === skipId) return;
         cell.style.setProperty("--c", position.c);
         cell.style.setProperty("--y", position.y);
     });
+    const bottom = [...positions.values()].reduce((max, position) => Math.max(max, position.y + position.r), 0);
     flow.style.height = `${bottom * ROW_HEIGHT}px`;
 }
 

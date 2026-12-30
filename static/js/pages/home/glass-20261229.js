@@ -1,14 +1,12 @@
-// 玻璃材质与山水背景
+// 山水背景与玻璃边缘光
 
-// Chromium 才支持在 backdrop-filter 中引用 SVG 滤镜，其他浏览器使用普通模糊
-const SUPPORTS_LENS = /Chrome\//.test(navigator.userAgent);
-const SVG_NS = "http://www.w3.org/2000/svg";
-
-const SCENE_BLUR_SCALE = 0.25;
-
-let lensDefs = null;
-let lensCounter = 0;
-let lensObserver = null;
+// 模糊图不含细节，用较小的画布即可
+const BLUR_SCALE = 0.25;
+// 卡片后方清晰与柔和画面之间的过渡宽度
+const SOFT_EDGE = 90;
+// 边缘光的最大半径，更远的卡片不需要更新
+const LIGHT_RADIUS = 420;
+const SCROLL_IDLE_MS = 140;
 
 const PALETTES = {
     light: {
@@ -113,151 +111,87 @@ function drawScene() {
         context.fillRect(0, base - 1, width, height);
         context.restore();
     });
-    updateSceneBlur(canvas);
+    softenScene(canvas, context);
 }
 
-// 卡片背后只有固定的山水图，预先模糊一次供所有卡片共用，避免滚动时逐张实时模糊
-function updateSceneBlur(scene) {
+function blurScene(scene, radius, saturation) {
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d");
-    // 不支持画布滤镜的浏览器（Safari）保留实时模糊
-    if (!("filter" in context)) return;
-    canvas.width = Math.ceil(window.innerWidth * SCENE_BLUR_SCALE);
-    canvas.height = Math.ceil(window.innerHeight * SCENE_BLUR_SCALE);
+    canvas.width = Math.ceil(window.innerWidth * BLUR_SCALE);
+    canvas.height = Math.ceil(window.innerHeight * BLUR_SCALE);
     // 先铺一层未模糊的底图，否则边缘会变透明
     context.drawImage(scene, 0, 0, canvas.width, canvas.height);
-    context.filter = `blur(${22 * SCENE_BLUR_SCALE}px) saturate(1.6)`;
+    context.filter = `blur(${radius * BLUR_SCALE}px) saturate(${saturation})`;
     context.drawImage(scene, 0, 0, canvas.width, canvas.height);
-    document.body.style.setProperty("--scene-blur", `url(${canvas.toDataURL()})`);
-    document.body.classList.add("has-scene-blur");
+    context.filter = "none";
+    return canvas;
 }
 
-// 位移图：中性灰处不偏移，越靠近边缘，背景取样越向内弯折
-function createDisplacementMap(width, height, radius, bezel) {
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext("2d");
-    const image = context.createImageData(width, height);
-    const halfWidth = width / 2;
-    const halfHeight = height / 2;
+// 模糊只在绘制背景时计算一次：侧栏使用模糊图，卡片后方的山水直接画得柔和，滚动时不需要重画
+function softenScene(scene, context) {
+    // 不支持画布滤镜的浏览器（Safari）保留实时模糊
+    if (!("filter" in context)) return;
+    const width = window.innerWidth;
+    const { style, classList } = document.body;
+    style.setProperty("--scene-blur", `url(${blurScene(scene, 5, 1.55).toDataURL()})`);
+    style.setProperty("--side-x", `${document.getElementById("side").offsetLeft}px`);
 
-    for (let y = 0; y < height; y += 1) {
-        for (let x = 0; x < width; x += 1) {
-            const dx = x + 0.5 - halfWidth;
-            const dy = y + 0.5 - halfHeight;
-            const cornerX = Math.abs(dx) - halfWidth + radius;
-            const cornerY = Math.abs(dy) - halfHeight + radius;
-            let normalX = 0;
-            let normalY = 0;
-            let distance;
-            if (cornerX > 0 && cornerY > 0) {
-                const length = Math.hypot(cornerX, cornerY);
-                distance = length - radius;
-                normalX = cornerX / length;
-                normalY = cornerY / length;
-            } else if (cornerX > cornerY) {
-                distance = cornerX - radius;
-                normalX = 1;
-            } else {
-                distance = cornerY - radius;
-                normalY = 1;
-            }
-            const strength = distance > 0 ? 0 : Math.max(0, 1 + distance / bezel) ** 2;
-            const offset = (y * width + x) * 4;
-            image.data[offset] = 128 - Math.sign(dx) * normalX * strength * 127;
-            image.data[offset + 1] = 128 - Math.sign(dy) * normalY * strength * 127;
-            image.data[offset + 2] = 128;
-            image.data[offset + 3] = 255;
-        }
-    }
-    context.putImageData(image, 0, 0);
-    return canvas.toDataURL();
+    const soft = blurScene(scene, 14, 1.4);
+    const softContext = soft.getContext("2d");
+    const left = document.querySelector(".board-main").getBoundingClientRect().left;
+    const right = document.querySelector(".board-main").getBoundingClientRect().right;
+    const mask = softContext.createLinearGradient(0, 0, soft.width, 0);
+    const stop = (x, alpha) => mask.addColorStop(Math.min(1, Math.max(0, x / width)), `rgba(0, 0, 0, ${alpha})`);
+    stop(left - SOFT_EDGE, left > SOFT_EDGE ? 0 : 1);
+    stop(left, 1);
+    stop(right, 1);
+    stop(right + SOFT_EDGE, right < width - SOFT_EDGE ? 0 : 1);
+    softContext.globalCompositeOperation = "destination-in";
+    softContext.fillStyle = mask;
+    softContext.fillRect(0, 0, soft.width, soft.height);
+    context.drawImage(soft, 0, 0, width, window.innerHeight);
+    classList.add("has-scene-blur");
 }
 
-function svgElement(name, attributes) {
-    const element = document.createElementNS(SVG_NS, name);
-    Object.entries(attributes).forEach(([key, value]) => element.setAttribute(key, value));
-    return element;
-}
-
-function updateLens(element) {
-    const width = element.offsetWidth;
-    const height = element.offsetHeight;
-    const size = `${width}x${height}`;
-    if (!width || !height || element.dataset.lensSize === size) return;
-    element.dataset.lensSize = size;
-
-    if (!element.dataset.lensId) {
-        lensCounter += 1;
-        element.dataset.lensId = `lens-${lensCounter}`;
-    }
-    const id = element.dataset.lensId;
-    const bezel = Number(element.dataset.lens);
-    const radius = Math.min(parseFloat(getComputedStyle(element).borderTopLeftRadius) || 0, width / 2, height / 2);
-    const box = { x: 0, y: 0, width, height };
-    const filter = svgElement("filter", {
-        id,
-        ...box,
-        filterUnits: "userSpaceOnUse",
-        primitiveUnits: "userSpaceOnUse",
-        "color-interpolation-filters": "sRGB",
-    });
-    filter.append(
-        svgElement("feImage", { href: createDisplacementMap(width, height, radius, bezel), ...box, result: "map" }),
-        svgElement("feDisplacementMap", { in: "SourceGraphic", in2: "map", scale: bezel * 1.9, xChannelSelector: "R", yChannelSelector: "G" }),
-    );
-    document.getElementById(id)?.remove();
-    lensDefs.appendChild(filter);
-    element.style.setProperty("--lens", `url(#${id})`);
-}
-
-// 为新渲染的 [data-lens] 元素启用折射，并清理已移除元素的滤镜
-export function refreshLenses() {
-    if (!SUPPORTS_LENS || !lensObserver) return;
-    lensObserver.disconnect();
-    const active = new Set();
-    document.querySelectorAll("[data-lens]").forEach((element) => {
-        updateLens(element);
-        lensObserver.observe(element);
-        active.add(element.dataset.lensId);
-    });
-    [...lensDefs.children].forEach((filter) => {
-        if (!active.has(filter.id)) filter.remove();
-    });
-}
-
-// 边缘光跟随指针
+// 边缘光跟随指针；滚动时暂停，停下后按新位置更新一次
 function initPointerLight() {
+    const lit = new Set();
+    let pointer = null;
     let frame = 0;
-    window.addEventListener("pointermove", (event) => {
-        if (frame || event.pointerType === "touch") return;
-        frame = requestAnimationFrame(() => {
-            frame = 0;
-            const items = [...document.querySelectorAll(".glass")].map((element) => [element, element.getBoundingClientRect()])
-                .filter(([, rect]) => rect.bottom > -50 && rect.top < window.innerHeight + 50);
-            items.forEach(([element, rect]) => {
-                element.style.setProperty("--light-x", `${event.clientX - rect.left}px`);
-                element.style.setProperty("--light-y", `${event.clientY - rect.top}px`);
-            });
+    let scrollTimer = 0;
+
+    const update = () => {
+        frame = 0;
+        if (scrollTimer || !pointer) return;
+        const items = [...document.querySelectorAll(".glass")].map((element) => [element, element.getBoundingClientRect()]);
+        items.forEach(([element, rect]) => {
+            const near = pointer.x > rect.left - LIGHT_RADIUS && pointer.x < rect.right + LIGHT_RADIUS
+                && pointer.y > rect.top - LIGHT_RADIUS && pointer.y < rect.bottom + LIGHT_RADIUS
+                && rect.bottom > 0 && rect.top < window.innerHeight;
+            // 刚离开范围的再更新一次，让光移出卡片
+            if (!near && !lit.delete(element)) return;
+            if (near) lit.add(element);
+            element.style.setProperty("--light-x", `${Math.round(pointer.x - rect.left)}px`);
+            element.style.setProperty("--light-y", `${Math.round(pointer.y - rect.top)}px`);
         });
+    };
+    const schedule = () => { frame ||= requestAnimationFrame(update); };
+
+    window.addEventListener("pointermove", (event) => {
+        if (event.pointerType === "touch") return;
+        pointer = { x: event.clientX, y: event.clientY };
+        schedule();
+    }, { passive: true });
+    window.addEventListener("scroll", () => {
+        window.clearTimeout(scrollTimer);
+        scrollTimer = window.setTimeout(() => {
+            scrollTimer = 0;
+            schedule();
+        }, SCROLL_IDLE_MS);
     }, { passive: true });
 }
 
 export function initGlass() {
-    if (SUPPORTS_LENS) {
-        const svg = svgElement("svg", { width: 0, height: 0, "aria-hidden": "true", style: "position:absolute" });
-        lensDefs = svgElement("defs", {});
-        svg.appendChild(lensDefs);
-        document.body.appendChild(svg);
-
-        let resizeTimer = 0;
-        lensObserver = new ResizeObserver(() => {
-            window.clearTimeout(resizeTimer);
-            resizeTimer = window.setTimeout(() => document.querySelectorAll("[data-lens]").forEach(updateLens), 120);
-        });
-    }
-
     drawScene();
     new MutationObserver(drawScene).observe(document.documentElement, { attributeFilter: ["data-theme"] });
     let sceneTimer = 0;
@@ -266,5 +200,4 @@ export function initGlass() {
         sceneTimer = window.setTimeout(drawScene, 120);
     });
     initPointerLight();
-    refreshLenses();
 }

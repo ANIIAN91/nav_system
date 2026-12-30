@@ -56,6 +56,8 @@ class HomeLayout(BaseModel):
     known: dict[Literal["4", "6", "12"], list[str]] = Field(default_factory=dict)
     sizes: dict[str, CardSize] = Field(default_factory=dict)
     hidden: list[str] = Field(default_factory=list)
+    # 弹窗打开时背景的模糊半径（像素），0 为不虚化
+    modal_blur: int = Field(default=20, ge=0, le=40)
 
     def restricted_to(self, paths: set[str]) -> "HomeLayout":
         """Return a copy that only mentions the given article paths."""
@@ -65,6 +67,7 @@ class HomeLayout(BaseModel):
             known={key: [path for path in known if path in paths] for key, known in self.known.items()},
             sizes={path: size for path, size in self.sizes.items() if path in paths},
             hidden=[path for path in self.hidden if path in paths],
+            modal_blur=self.modal_blur,
         )
 
 

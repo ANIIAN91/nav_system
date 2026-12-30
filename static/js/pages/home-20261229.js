@@ -18,7 +18,7 @@ import {
     refreshArticleManagerData,
 } from "./home/article-manager-20261229.js";
 import { initArticleSheet, maybeOpenArticleFromLocation, openArticleSheet } from "./home/article-sheet-20261229.js";
-import { getMatchingArticles, initBoard, updateBoard } from "./home/board-20261229.js";
+import { getMatchingArticles, initBoard, saveModalBlur, updateBoard } from "./home/board-20261229.js";
 import { initGlass } from "./home/glass-20261229.js";
 import { initTransfer } from "./home/transfer-20261229.js";
 import { closeModal, initModalSystem, openModal } from "../ui/modal.js";
@@ -984,6 +984,10 @@ async function reorderLink(id, direction) {
     }
 }
 
+function showModalBlur(value) {
+    document.documentElement.style.setProperty('--modal-blur', `${value}px`);
+}
+
 // 加载站点设置
 async function loadSettings(options = {}) {
     try {
@@ -1045,6 +1049,7 @@ async function loadSettings(options = {}) {
 
         // 重新渲染以应用链接大小、私有模式提示和首页布局
         renderLinks();
+        showModalBlur(settings.home_layout.modal_blur);
         updateBoard({ layout: settings.home_layout, noteLabel: settings.article_page_title });
 
         // 更新时钟以应用时区设置
@@ -1089,8 +1094,9 @@ async function saveHomeLayout(layout) {
 }
 
 // 保存站点设置
-async function saveSettings(icp, copyright, articlePageTitle, siteTitle, linkSize, protectedPaths, githubUrl, timezone, privateMode) {
+async function saveSettings(icp, copyright, articlePageTitle, siteTitle, linkSize, protectedPaths, githubUrl, timezone, privateMode, modalBlur) {
     try {
+        if (!(await saveModalBlur(modalBlur))) return;
         const response = await api(endpoints.settings.update(), {
             method: 'PUT',
             body: JSON.stringify({
@@ -1230,6 +1236,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (protectedPathsInput) protectedPathsInput.value = (settings.protected_article_paths || []).join(',');
         if (privateModeInput) privateModeInput.checked = settings.private_mode !== false;
         if (apiTokenDisplay) apiTokenDisplay.value = '';
+        // 以服务端最新布局为准，保存虚化度时不会覆盖其他设备的修改
+        updateBoard({ layout: settings.home_layout });
+        const modalBlur = settings.home_layout.modal_blur;
+        document.getElementById('modal-blur').value = modalBlur;
+        document.getElementById('modal-blur-value').textContent = modalBlur;
+        showModalBlur(modalBlur);
 
         openModal('manage-modal');
     });
@@ -1382,7 +1394,18 @@ document.addEventListener('DOMContentLoaded', async () => {
         const protectedPathsStr = document.getElementById('protected-paths').value || '';
         const protectedPaths = protectedPathsStr.split(',').map(p => p.trim()).filter(p => p);
         const privateMode = document.getElementById('private-mode').checked;
-        saveSettings(icp, copyright, articleTitle, siteTitle, linkSize, protectedPaths, githubUrl, timezone, privateMode);
+        saveSettings(icp, copyright, articleTitle, siteTitle, linkSize, protectedPaths, githubUrl, timezone, privateMode, Number(document.getElementById('modal-blur').value));
+    });
+
+    // 拖动时立即显示虚化效果，未保存就关闭则恢复
+    const modalBlurInput = document.getElementById('modal-blur');
+    modalBlurInput.addEventListener('input', () => {
+        document.getElementById('modal-blur-value').textContent = modalBlurInput.value;
+        showModalBlur(modalBlurInput.value);
+    });
+    document.getElementById('manage-modal').addEventListener('modal:close', () => {
+        const layout = state.settings.home_layout;
+        if (layout) showModalBlur(layout.modal_blur);
     });
 
     // 导出导航数据

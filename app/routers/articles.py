@@ -73,6 +73,7 @@ async def sync_article(
             content=request.content,
             title=request.title,
             frontmatter=request.frontmatter,
+            overwrite=request.overwrite,
             username=username,
         )
     except ApplicationError as exc:
@@ -143,7 +144,9 @@ async def update_article(
 ) -> ArticleMutationResponse:
     """Edit article content."""
     try:
-        return await UpdateArticleUseCase(SqlAlchemyUnitOfWork(db)).execute(path, request.content, username)
+        return await UpdateArticleUseCase(SqlAlchemyUnitOfWork(db)).execute(
+            path, request.content, username, request.body, request.fields, request.new_path
+        )
     except ApplicationError as exc:
         raise_http_error(exc)
 

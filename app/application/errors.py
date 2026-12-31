@@ -31,3 +31,15 @@ class NotFoundError(ApplicationError):
     """404 error."""
 
     status_code = 404
+
+
+class ConflictError(ApplicationError):
+    """目标已存在。"""
+
+    status_code = 409
+
+
+class StorageError(ApplicationError):
+    """写入文章失败。"""
+
+    status_code = 500

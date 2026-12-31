@@ -6,6 +6,7 @@ from datetime import date, datetime, timezone
 from functools import lru_cache
 from html import unescape
 from pathlib import Path, PurePosixPath
+from tempfile import NamedTemporaryFile
 from typing import Iterable
 
 import bleach
@@ -24,7 +25,14 @@ from app.services.article_transfer import (
     matches_export,
     parse_batch,
 )
-from app.services.frontmatter import article_type, frontmatter_warning, meta_text, split_frontmatter
+from app.services.frontmatter import (
+    article_editor_data,
+    article_type,
+    edit_article_content,
+    frontmatter_warning,
+    meta_text,
+    split_frontmatter,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -184,11 +192,13 @@ class ArticleService:
         if not article_path.exists() or not article_path.is_file() or article_path.suffix.lower() != ".md":
             raise FileNotFoundError("文章不存在")
 
-        content = article_path.read_text(encoding="utf-8")
+        content = article_path.read_bytes().decode("utf-8")
+        editor = article_editor_data(content)
         return {
             "path": normalized_path,
             "content": content,
-            "html": self.render_markdown(split_frontmatter(content)[1]),
+            "html": self.render_markdown(editor["body"]),
+            **editor,
         }
 
     async def get_article_async(
@@ -200,7 +210,10 @@ class ArticleService:
         """Run blocking article reads and markdown rendering off the event loop."""
         return await run_in_threadpool(self.get_article, path, protected_paths, allow_protected)
 
-    def sync_article(self, path: str, content: str, title: str | None = None, frontmatter: dict | None = None) -> dict:
+    def sync_article(
+        self, path: str, content: str, title: str | None = None,
+        frontmatter: dict | None = None, overwrite: bool = True,
+    ) -> dict:
         """Write article content, optionally prepending frontmatter."""
         normalized_path = normalize_article_path(path)
         if not normalized_path:
@@ -216,7 +229,8 @@ class ArticleService:
             frontmatter_str = yaml.safe_dump(frontmatter, allow_unicode=True, sort_keys=False)
             final_content = f"---\n{frontmatter_str}---\n\n{content}"
 
-        article_path.write_text(final_content, encoding="utf-8")
+        with article_path.open("w" if overwrite else "x", encoding="utf-8") as stream:
+            stream.write(final_content)
         return {
             "message": "文章同步成功",
             "path": normalized_path,
@@ -230,6 +244,7 @@ class ArticleService:
         content: str,
         title: str | None = None,
         frontmatter: dict | None = None,
+        overwrite: bool = True,
     ) -> dict:
         """Run blocking article writes off the event loop."""
         return await run_in_threadpool(
@@ -238,21 +253,55 @@ class ArticleService:
             content,
             title,
             frontmatter,
+            overwrite,
         )
 
-    def update_article(self, path: str, content: str) -> dict:
-        """Overwrite an existing article."""
-        normalized_path = normalize_article_path(path)
-        article_path = safe_path_under_root(self.articles_dir, normalized_path)
-        if not article_path.exists() or not article_path.is_file() or article_path.suffix.lower() != ".md":
+    def update_article(
+        self, path: str, content: str | None = None, body: str | None = None,
+        fields: dict[str, str] | None = None, new_path: str | None = None,
+    ) -> dict:
+        source = safe_path_under_root(self.articles_dir, path)
+        if not source.is_file() or source.suffix.lower() != ".md":
             raise FileNotFoundError("文章不存在")
+        destination = normalize_article_path(new_path if new_path is not None else path)
+        target = safe_path_under_root(self.articles_dir, destination)
+        if target.suffix.lower() != ".md":
+            raise ValueError("文章路径无效")
 
-        article_path.write_text(content, encoding="utf-8")
-        return {"path": normalized_path, "title": article_path.stem, "warning": frontmatter_warning(content)}
+        if content is None:
+            original = source.read_bytes().decode("utf-8")
+            content = edit_article_content(original, body, fields)
+        warning = frontmatter_warning(content)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # 完整写入后再发布。跨目录用硬链接独占目标名，最后才删除原文。
+        data = content.encode("utf-8")
+        stream = NamedTemporaryFile(dir=target.parent, delete=False)
+        draft = Path(stream.name)
+        try:
+            with stream:
+                stream.write(data)
+            draft.chmod(source.stat().st_mode)
+            if target == source:
+                draft.replace(source)
+            else:
+                target.hardlink_to(draft)
+                try:
+                    draft.unlink()
+                    source.unlink()
+                except OSError:
+                    target.unlink()
+                    raise
+        except OSError:
+            draft.unlink(missing_ok=True)
+            raise
+        return {"path": destination, "title": target.stem, "warning": warning}
 
-    async def update_article_async(self, path: str, content: str) -> dict:
+    async def update_article_async(
+        self, path: str, content: str | None = None, body: str | None = None,
+        fields: dict[str, str] | None = None, new_path: str | None = None,
+    ) -> dict:
         """Run blocking article updates off the event loop."""
-        return await run_in_threadpool(self.update_article, path, content)
+        return await run_in_threadpool(self.update_article, path, content, body, fields, new_path)
 
     def delete_article(self, path: str) -> dict:
         """Delete an existing article."""

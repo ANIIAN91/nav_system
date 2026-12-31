@@ -2,11 +2,13 @@
 
 from urllib.parse import quote
 
-from fastapi import APIRouter, BackgroundTasks, FastAPI, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from app.api.dependencies.auth import session_token
 from app.application.unit_of_work import SqlAlchemyUnitOfWork
 from app.application.use_cases.logs import record_page_visit
+from app.services.auth import TokenService, get_token_service
 
 router = APIRouter()
 
@@ -24,6 +26,20 @@ async def index(request: Request, background_tasks: BackgroundTasks):
     async with request.app.state.session_factory() as db:
         site_settings = await SqlAlchemyUnitOfWork(db).settings.get_public_settings()
     return request.app.state.templates.TemplateResponse("index.html", {"request": request, "settings": site_settings})
+
+
+@router.get("/admin", response_class=HTMLResponse)
+async def admin(request: Request, token_service: TokenService = Depends(get_token_service)):
+    headers = {"Cache-Control": "no-store"}
+    token = session_token(request)
+    if token:
+        async with request.app.state.session_factory() as db:
+            if await token_service.verify_token(token, db):
+                settings = await SqlAlchemyUnitOfWork(db).settings.get_public_settings()
+                return request.app.state.templates.TemplateResponse(
+                    "admin.html", {"request": request, "settings": settings}, headers=headers
+                )
+    return RedirectResponse("/?login=admin", status_code=303, headers=headers)
 
 
 @router.get("/articles")

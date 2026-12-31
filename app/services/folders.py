@@ -39,7 +39,8 @@ class FolderService:
                 {
                     "name": relative_path,
                     "path": relative_path,
-                    "article_count": len(list(item.rglob("*.md"))),
+                    "has_content": any(item.iterdir()),
+                    "article_count": sum(path.is_file() for path in item.rglob("*.md")),
                 }
             )
         return folders
@@ -73,6 +74,8 @@ class FolderService:
             raise FileNotFoundError("目录不存在")
 
         new_path = safe_path_under_root(self.articles_dir, normalized_new_name)
+        if new_path == folder_path:
+            return {"old_name": normalized_name, "new_name": normalized_new_name}
         if new_path.exists():
             raise FileExistsError("目标目录已存在")
 

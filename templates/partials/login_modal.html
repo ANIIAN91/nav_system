@@ -1,0 +1,31 @@
+<!-- 登录弹窗 -->
+<div id="login-modal" class="modal" role="dialog" aria-labelledby="login-modal-title" aria-modal="true">
+    <div class="modal-content">
+        <button type="button" class="close" aria-label="关闭">&times;</button>
+        <h2 id="login-modal-title">登录</h2>
+        <form id="login-form">
+            <div class="form-group">
+                <label for="username">用户名</label>
+                <input type="text" id="username" name="username" required>
+            </div>
+            <div class="form-group">
+                <label for="password">密码</label>
+                <input type="password" id="password" name="password" required>
+            </div>
+            <div class="form-group checkbox-group">
+                <label>
+                    <input type="checkbox" id="remember-credentials" name="remember_credentials">
+                    记住用户名
+                </label>
+            </div>
+            <div class="form-group checkbox-group">
+                <label>
+                    <input type="checkbox" id="keep-logged-in" name="keep_logged_in" checked>
+                    保持登录（公共设备请取消）
+                </label>
+            </div>
+            <button type="submit" class="btn btn-primary">登录</button>
+            <p id="login-error" class="error"></p>
+        </form>
+    </div>
+</div>

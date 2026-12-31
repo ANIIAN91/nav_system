@@ -1,30 +1,20 @@
 import {
     apiFetch,
-    clearRememberedUsername,
-    cleanupLegacyCredentialStorage,
     fetchSessionUser,
-    loadSavedUsername,
     revokeSession,
-    setRememberedUsername,
     setUnauthorizedHandler,
 } from "../core/auth-session-20261229.js";
 import { endpoints } from "../core/endpoints.js?v=20261229";
-import {
-    getManagedArticles,
-    initArticleManager,
-    loadManageArticles,
-    loadManageFolders,
-    refreshAfterContentChange,
-    refreshArticleManagerData,
-} from "./home/article-manager-20261229.js";
-import { initArticleSheet, maybeOpenArticleFromLocation, openArticleSheet } from "./home/article-sheet-20261229.js";
-import { getMatchingArticles, initBoard, saveModalBlur, updateBoard } from "./home/board-20261229.js";
+import { initArticleSheet, maybeOpenArticleFromLocation, openArticleSheet } from "./home/article-sheet-20261230.js";
+import { getMatchingArticles, initBoard, updateBoard } from "./home/board-20261230.js";
 import { initCompose, openCompose } from "./home/compose-20261230.js";
 import { initGlass } from "./home/glass-20261229.js";
-import { initTransfer } from "./home/transfer-20261229.js";
 import { closeModal, initModalSystem, openModal } from "../ui/modal.js";
 import { initTheme, toggleTheme } from "../ui/theme.js";
 import { showToast } from "../ui/toast.js?v=20261103";
+import { initLoginForm, openLoginModal } from "../ui/login-form-20261230.js";
+import { createLinkIcon, normalizeUrlInput } from "../ui/link-20261230.js";
+import { deleteLinkWithUndo } from "../core/link-restore-20261230.js";
 
 // 搜索无匹配时回车使用的搜索引擎
 const SEARCH_ENGINE_URL = "https://www.bing.com/search?q=";
@@ -250,14 +240,6 @@ async function refreshHomeData(options = {}) {
     await Promise.all([loadLinks(options), loadArticles(options), loadSettings(options)]);
 }
 
-// HTML 转义函数 - 防止 XSS 攻击
-function escapeHtml(text) {
-    if (text === null || text === undefined) return '';
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
-}
-
 // 安全地设置元素文本内容
 function setTextContent(element, text) {
     element.textContent = text || '';
@@ -303,23 +285,6 @@ function createCategoryHead(category, isOpen) {
     return head;
 }
 
-function createLinkIcon(link) {
-    const icon = document.createElement('span');
-    icon.className = 'link-icon';
-    const initial = (link.title || '?').charAt(0);
-    if (link.icon) {
-        const img = document.createElement('img');
-        img.src = '/static/icons/' + encodeURIComponent(link.icon);
-        img.alt = '';
-        img.loading = 'lazy';
-        img.addEventListener('error', () => { icon.textContent = initial; });
-        icon.appendChild(img);
-    } else {
-        icon.textContent = initial;
-    }
-    return icon;
-}
-
 function createLinkRow(link, category) {
     const row = document.createElement('div');
     row.className = 'link-row';
@@ -359,7 +324,18 @@ function createLinkRow(link, category) {
         deleteBtn.className = 'mini-btn delete-btn';
         deleteBtn.innerHTML = '&times;';
         deleteBtn.setAttribute('aria-label', `删除「${link.title}」`);
-        deleteBtn.addEventListener('click', () => deleteLinkWithUndo(link.id, category.name));
+        deleteBtn.addEventListener('click', async () => {
+            // 搜索结果只包含部分链接，撤销排序需要原分类的完整顺序。
+            const original = state.links.categories.find((item) => item.name === category.name);
+            deleteBtn.disabled = true;
+            try {
+                await deleteLinkWithUndo(link, original, loadLinks);
+            } catch (error) {
+                showToast(error.message, 'error');
+            } finally {
+                deleteBtn.disabled = false;
+            }
+        });
         row.append(editBtn, deleteBtn);
     }
     return row;
@@ -377,7 +353,6 @@ function renderLinks() {
     container.sortableInstance?.destroy();
     container.sortableInstance = null;
     container.replaceChildren();
-    updateCategorySelect();
     if (categories.length === 0) {
         container.appendChild(createLinksEmptyState(searchTerm));
         return;
@@ -408,68 +383,6 @@ function renderLinks() {
     if (state.editMode && !searchTerm) initDragAndDrop();
 }
 
-// 更新分类下拉框
-function updateCategorySelect() {
-    const select = document.getElementById('link-category');
-    if (!select) return;
-
-    select.innerHTML = '';
-    state.links.categories.forEach(cat => {
-        const option = document.createElement('option');
-        option.value = cat.name;
-        option.textContent = cat.name;
-        select.appendChild(option);
-    });
-}
-
-// 登录
-async function login(username, password, rememberUsername, keepLoggedIn) {
-    try {
-        const response = await api(endpoints.auth.login(), {
-            method: 'POST',
-            body: JSON.stringify({ username, password, remember: keepLoggedIn }),
-            auth: false
-        });
-
-        if (!response.ok) {
-            const data = await response.json();
-            throw new Error(data.detail || '登录失败');
-        }
-
-        // 会话由服务端写入 HttpOnly Cookie，前端不保存 Token
-        state.authenticated = true;
-        state.username = username;
-
-        // 安全改进：只记住用户名，不存储密码
-        // 密码应由浏览器密码管理器处理
-        if (rememberUsername) {
-            setRememberedUsername(username);
-        } else {
-            clearRememberedUsername();
-        }
-
-        // 清理旧版本可能存储的密码（安全迁移）
-        cleanupLegacyCredentialStorage();
-
-        updateUI();
-        closeModal('login-modal');
-        await refreshHomeData();
-        openPendingAdd();
-        await openPendingCompose();
-    } catch (error) {
-        document.getElementById('login-error').textContent = error.message;
-    }
-}
-
-// 加载保存的用户名（不再加载密码）
-function loadSavedCredentials() {
-    const savedUsername = loadSavedUsername();
-    if (savedUsername) {
-        document.getElementById('username').value = savedUsername;
-        document.getElementById('remember-credentials').checked = true;
-    }
-}
-
 function clearAuthState() {
     state.authenticated = false;
     state.username = null;
@@ -498,42 +411,6 @@ async function logout({ revoke = true, silent = false } = {}) {
     if (!silent) {
         showToast('已登出', 'success');
     }
-}
-
-// 添加链接
-async function addLink(category, title, url, icon) {
-    try {
-        const response = await api(endpoints.links.create(category), {
-            method: 'POST',
-            body: JSON.stringify({ title: title || null, url: normalizeUrlInput(url), icon: icon || null })
-        });
-
-        if (!response.ok) {
-            const data = await response.json().catch(() => ({}));
-            throw new Error(data.detail || '添加失败');
-        }
-
-        loadLinks();
-        closeModal('manage-modal');
-        document.getElementById('add-link-form').reset();
-        showToast('链接添加成功', 'success');
-    } catch (error) {
-        showToast(error.message, 'error');
-    }
-}
-
-// 补全省略协议的网址，例如 github.com
-function normalizeUrlInput(url) {
-    const trimmed = (url || '').trim();
-    if (!trimmed || /^[a-z][a-z0-9+.-]*:/i.test(trimmed)) {
-        return trimmed;
-    }
-    return 'https://' + trimmed;
-}
-
-function openLoginModal() {
-    loadSavedCredentials();
-    openModal('login-modal');
 }
 
 // 链接区的空状态：区分私有模式、尚无分类和搜索无结果
@@ -685,17 +562,6 @@ function getPrivateFolder() {
     return (state.settings.protected_article_paths || []).find((path) => path && !path.endsWith('.md')) || '';
 }
 
-function initBookmarklet() {
-    const bookmarklet = document.getElementById('bookmarklet-link');
-    if (!bookmarklet) return;
-    const addUrl = `${window.location.origin}/?add=`;
-    bookmarklet.href = `javascript:(()=>{window.open('${addUrl}'+encodeURIComponent(location.href)+'&title='+encodeURIComponent(document.title),'nav_add','width=520,height=640')})()`;
-    bookmarklet.addEventListener('click', (e) => {
-        e.preventDefault();
-        showToast('请把按钮拖到浏览器书签栏后再使用', 'info');
-    });
-}
-
 // 编辑模式：显示编辑/删除按钮并启用拖拽排序
 function setEditMode(enabled) {
     state.editMode = enabled;
@@ -706,79 +572,6 @@ function setEditMode(enabled) {
         editModeBtn.classList.toggle('is-active', enabled);
     }
     updateBoard({ editing: enabled });
-}
-
-// 删除链接，并在提示中提供撤销
-async function deleteLinkWithUndo(linkId, categoryName) {
-    const category = state.links.categories.find(cat => cat.name === categoryName);
-    const link = category?.links.find(item => item.id === linkId);
-    if (!link) return;
-    const orderBefore = category.links.map(item => item.id);
-
-    try {
-        const response = await api(endpoints.links.detail(linkId), { method: 'DELETE' });
-        if (!response.ok) {
-            throw new Error('删除失败');
-        }
-        await loadLinks();
-        showToast(`已删除「${link.title}」`, 'info', 6000, {
-            label: '撤销',
-            onClick: () => restoreDeletedLink(link, categoryName, orderBefore),
-        });
-    } catch (error) {
-        showToast(error.message, 'error');
-    }
-}
-
-// 撤销删除：重新创建链接并恢复原来的位置
-async function restoreDeletedLink(link, categoryName, orderBefore) {
-    try {
-        const response = await api(endpoints.links.create(categoryName), {
-            method: 'POST',
-            body: JSON.stringify({ title: link.title, url: link.url, icon: link.icon || null })
-        });
-        if (!response.ok) {
-            throw new Error('撤销失败');
-        }
-        const data = await response.json();
-        await loadLinks();
-
-        const category = state.links.categories.find(cat => cat.name === categoryName);
-        const currentIds = category ? category.links.map(item => item.id) : [];
-        const restoredOrder = orderBefore
-            .map(id => (id === link.id ? data.link.id : id))
-            .filter(id => currentIds.includes(id));
-        currentIds.forEach(id => {
-            if (!restoredOrder.includes(id)) restoredOrder.push(id);
-        });
-        if (restoredOrder.length > 1) {
-            await batchReorderLinks(restoredOrder);
-        }
-        showToast(`已恢复「${link.title}」`, 'success');
-    } catch (error) {
-        showToast(error.message, 'error');
-    }
-}
-
-// 解析浏览器导出的书签 HTML（Netscape Bookmark 格式），按所在文件夹分类
-function parseBookmarksHtml(html) {
-    const doc = new DOMParser().parseFromString(html, 'text/html');
-    const categories = new Map();
-    doc.querySelectorAll('a[href]').forEach(anchor => {
-        const url = (anchor.getAttribute('href') || '').trim();
-        if (!/^https?:\/\//i.test(url)) return;
-        const folder = anchor.closest('dl')?.parentElement?.querySelector(':scope > h3');
-        const rawName = (folder?.textContent || '').trim().replace(/[\/\\]/g, '-');
-        const name = rawName.slice(0, 100) || '书签';
-        if (!categories.has(name)) categories.set(name, []);
-        categories.get(name).push({
-            title: (anchor.textContent || '').trim().slice(0, 200) || url,
-            url,
-        });
-    });
-    return {
-        categories: [...categories].map(([name, links]) => ({ name, auth_required: true, links })),
-    };
 }
 
 // 搜索框回车：依次打开首个匹配的链接、笔记、诗词或句子，都没有时使用搜索引擎
@@ -838,28 +631,6 @@ async function deleteLink(id) {
     }
 }
 
-// 添加分类
-async function addCategory(name, authRequired) {
-    try {
-        const response = await api(endpoints.categories.create(), {
-            method: 'POST',
-            body: JSON.stringify({ name, auth_required: authRequired, links: [] })
-        });
-
-        if (!response.ok) {
-            const data = await response.json();
-            throw new Error(data.detail || '添加失败');
-        }
-
-        loadLinks();
-        closeModal('manage-modal');
-        document.getElementById('add-category-form').reset();
-        showToast('分类添加成功', 'success');
-    } catch (error) {
-        showToast(error.message, 'error');
-    }
-}
-
 // 删除分类
 async function deleteCategory(name) {
     if (!confirm(`确定要删除分类 "${name}" 及其所有链接吗？`)) return;
@@ -902,29 +673,6 @@ function openEditModal(data) {
     });
 
     openModal('edit-modal');
-}
-
-// 标签页切换
-function switchTab(tabId) {
-    document.querySelectorAll('.tab-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.tab === tabId);
-    });
-    document.querySelectorAll('.tab-content').forEach(content => {
-        content.classList.toggle('active', content.id === tabId);
-    });
-}
-
-function handleManageTabChange(tabId) {
-    switchTab(tabId);
-    if (tabId === 'visit-log') {
-        loadVisits();
-    } else if (tabId === 'article-library') {
-        loadManageArticles();
-    } else if (tabId === 'folder-library') {
-        loadManageFolders();
-    } else if (tabId === 'update-log') {
-        loadUpdates();
-    }
 }
 
 // 从网页获取图标（通用函数）
@@ -1119,36 +867,6 @@ async function saveHomeLayout(layout) {
     }
 }
 
-// 保存站点设置
-async function saveSettings(icp, copyright, articlePageTitle, siteTitle, linkSize, protectedPaths, githubUrl, timezone, privateMode, modalBlur) {
-    try {
-        if (!(await saveModalBlur(modalBlur))) return;
-        const response = await api(endpoints.settings.update(), {
-            method: 'PUT',
-            body: JSON.stringify({
-                icp,
-                copyright,
-                article_page_title: articlePageTitle,
-                site_title: siteTitle,
-                link_size: linkSize,
-                protected_article_paths: protectedPaths,
-                github_url: githubUrl,
-                timezone: timezone,
-                private_mode: privateMode
-            })
-        });
-
-        if (!response.ok) {
-            throw new Error('保存失败');
-        }
-
-        loadSettings();
-        showToast('站点设置已保存', 'success');
-    } catch (error) {
-        showToast(error.message, 'error');
-    }
-}
-
 // 事件绑定
 document.addEventListener('DOMContentLoaded', async () => {
     // 初始化
@@ -1162,21 +880,32 @@ document.addEventListener('DOMContentLoaded', async () => {
         isAuthenticated: () => state.authenticated,
     });
     initArticleSheet();
-    initArticleManager({
-        refreshHomepage: loadArticles,
-        openArticleSheet,
+    const url = new URL(window.location.href);
+    const returnToAdmin = url.searchParams.get("login") === "admin";
+    const adminUrl = "/admin" + url.hash;
+    if (returnToAdmin) {
+        url.searchParams.delete("login");
+        history.replaceState(null, "", url.pathname + url.search + url.hash);
+    }
+    initLoginForm(async (username) => {
+        if (returnToAdmin) {
+            window.location.replace(adminUrl);
+            return;
+        }
+        state.authenticated = true;
+        state.username = username;
+        updateUI();
+        await refreshHomeData();
+        openPendingAdd();
+        await openPendingCompose();
     });
-    initTransfer({ getArticles: getManagedArticles, onImported: refreshAfterContentChange });
-    // 清理旧版本存储在浏览器中的 Token 和密码
-    cleanupLegacyCredentialStorage();
     state.pendingAdd = readPendingAdd();
     state.pendingAddFromBookmarklet = Boolean(state.pendingAdd);
-    initBookmarklet();
     state.pendingCompose = readPendingCompose();
     initCompose({
         start: startCompose,
         getPrivateFolder,
-        onChanged: refreshAfterContentChange,
+        onChanged: loadArticles,
         onSessionExpired: () => {
             state.pendingCompose = true;
             closeModal('compose-modal');
@@ -1184,6 +913,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         },
     });
     await refreshSession();
+    if (returnToAdmin) {
+        if (state.authenticated) {
+            window.location.replace(adminUrl);
+            return;
+        }
+        openLoginModal();
+    }
     updateUI();
     await refreshHomeData();
     if (state.pendingAdd) {
@@ -1259,81 +995,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     // 登出按钮
     document.getElementById('logout-btn')?.addEventListener('click', () => logout());
 
-    // 管理按钮
-    document.getElementById('manage-btn')?.addEventListener('click', async () => {
-        // 加载站点设置到表单
-        const settings = await loadAdminSettings();
-        if (!settings) {
-            return;
-        }
-        await refreshArticleManagerData();
-        const siteTitleInput = document.getElementById('site-title');
-        const articleTitleInput = document.getElementById('footer-article-title');
-        const icpInput = document.getElementById('footer-icp');
-        const copyrightInput = document.getElementById('footer-copyright');
-        const githubUrlInput = document.getElementById('github-url');
-        const linkSizeSelect = document.getElementById('link-size');
-        const timezoneSelect = document.getElementById('timezone');
-        const protectedPathsInput = document.getElementById('protected-paths');
-        const privateModeInput = document.getElementById('private-mode');
-        const apiTokenDisplay = document.getElementById('api-token-display');
-        if (siteTitleInput) siteTitleInput.value = settings.site_title || '个人主页导航';
-        if (articleTitleInput) articleTitleInput.value = settings.article_page_title || '笔记';
-        if (icpInput) icpInput.value = settings.icp || '';
-        if (copyrightInput) copyrightInput.value = settings.copyright || '';
-        if (githubUrlInput) githubUrlInput.value = settings.github_url || 'https://github.com/ANIIAN91/nav_system';
-        if (linkSizeSelect) linkSizeSelect.value = settings.link_size || 'medium';
-        if (timezoneSelect) timezoneSelect.value = settings.timezone || 'Asia/Shanghai';
-        if (protectedPathsInput) protectedPathsInput.value = (settings.protected_article_paths || []).join(',');
-        if (privateModeInput) privateModeInput.checked = settings.private_mode !== false;
-        if (apiTokenDisplay) apiTokenDisplay.value = '';
-        // 以服务端最新布局为准，保存虚化度时不会覆盖其他设备的修改
-        updateBoard({ layout: settings.home_layout });
-        const modalBlur = settings.home_layout.modal_blur;
-        document.getElementById('modal-blur').value = modalBlur;
-        document.getElementById('modal-blur-value').textContent = modalBlur;
-        showModalBlur(modalBlur);
-
-        openModal('manage-modal');
-    });
-
-    // 生成 API Token（用于 Obsidian 插件或脚本）
-    document.getElementById('generate-token-btn')?.addEventListener('click', async () => {
-        try {
-            const response = await api(endpoints.auth.apiToken(), { method: 'POST' });
-            if (!response.ok) throw new Error('生成失败');
-            const data = await response.json();
-            document.getElementById('api-token-display').value = data.access_token;
-            showToast('已生成新的 API Token', 'success');
-        } catch (error) {
-            showToast(error.message, 'error');
-        }
-    });
-
-    // 复制 Token 按钮
-    document.getElementById('copy-token-btn')?.addEventListener('click', () => {
-        const token = document.getElementById('api-token-display')?.value;
-        if (!token) {
-            showToast('请先生成 Token', 'error');
-            return;
-        }
-        navigator.clipboard.writeText(token).then(() => {
-            showToast('Token 已复制到剪贴板', 'success');
-        }).catch(() => {
-            showToast('复制失败，请手动选择复制', 'error');
-        });
-    });
-
-    // 登录表单
-    document.getElementById('login-form')?.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const username = document.getElementById('username').value;
-        const password = document.getElementById('password').value;
-        const rememberCredentials = document.getElementById('remember-credentials').checked;
-        const keepLoggedIn = document.getElementById('keep-logged-in').checked;
-        login(username, password, rememberCredentials, keepLoggedIn);
-    });
-
     // 快速添加表单
     document.getElementById('quick-add-form')?.addEventListener('submit', (e) => {
         e.preventDefault();
@@ -1341,24 +1002,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         const url = document.getElementById('quick-add-url').value;
         const title = document.getElementById('quick-add-title').value.trim();
         quickAddLink(category, url, title);
-    });
-
-    // 添加链接表单
-    document.getElementById('add-link-form')?.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const category = document.getElementById('link-category').value;
-        const title = document.getElementById('link-title').value;
-        const url = document.getElementById('link-url').value;
-        const icon = document.getElementById('link-icon').value;
-        addLink(category, title, url, icon);
-    });
-
-    // 添加分类表单
-    document.getElementById('add-category-form')?.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const name = document.getElementById('category-name').value;
-        const authRequired = document.getElementById('category-auth').checked;
-        addCategory(name, authRequired);
     });
 
     // 编辑链接表单
@@ -1392,21 +1035,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         closeModal('edit-modal');
     });
 
-    // 标签页切换
-    document.querySelectorAll('.tab-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-            handleManageTabChange(btn.dataset.tab);
-        });
-    });
-
     // 主题切换
     document.getElementById('theme-toggle')?.addEventListener('click', toggleTheme);
-
-    // 获取图标按钮（添加链接）
-    document.getElementById('fetch-icon-btn')?.addEventListener('click', () => {
-        const url = document.getElementById('link-url').value;
-        fetchFaviconGeneric(url, 'link-icon', 'fetch-icon-status');
-    });
 
     // 获取图标按钮（编辑链接）
     document.getElementById('edit-fetch-icon-btn')?.addEventListener('click', () => {
@@ -1431,252 +1061,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             closeModal('edit-category-modal');
         }
     });
-
-    // 保存站点设置表单
-    document.getElementById('edit-footer-form')?.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const siteTitle = document.getElementById('site-title').value || '个人主页导航';
-        const articleTitle = document.getElementById('footer-article-title').value || '笔记';
-        const icp = document.getElementById('footer-icp').value;
-        const copyright = document.getElementById('footer-copyright').value;
-        const githubUrl = document.getElementById('github-url').value || 'https://github.com/ANIIAN91/nav_system';
-        const linkSize = document.getElementById('link-size').value || 'medium';
-        const timezone = document.getElementById('timezone').value || 'Asia/Shanghai';
-        const protectedPathsStr = document.getElementById('protected-paths').value || '';
-        const protectedPaths = protectedPathsStr.split(',').map(p => p.trim()).filter(p => p);
-        const privateMode = document.getElementById('private-mode').checked;
-        saveSettings(icp, copyright, articleTitle, siteTitle, linkSize, protectedPaths, githubUrl, timezone, privateMode, Number(document.getElementById('modal-blur').value));
-    });
-
-    // 拖动时立即显示虚化效果，未保存就关闭则恢复
-    const modalBlurInput = document.getElementById('modal-blur');
-    modalBlurInput.addEventListener('input', () => {
-        document.getElementById('modal-blur-value').textContent = modalBlurInput.value;
-        showModalBlur(modalBlurInput.value);
-    });
-    document.getElementById('manage-modal').addEventListener('modal:close', () => {
-        const layout = state.settings.home_layout;
-        if (layout) showModalBlur(layout.modal_blur);
-    });
-
-    // 导出导航数据
-    document.getElementById('export-links-btn')?.addEventListener('click', async () => {
-        try {
-            const response = await api(endpoints.links.exportData());
-            if (!response.ok) throw new Error('导出失败');
-            const data = await response.json();
-            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `homepage-links-${new Date().toISOString().slice(0, 10)}.json`;
-            a.click();
-            URL.revokeObjectURL(url);
-        } catch (error) {
-            showToast('导出失败: ' + error.message, 'error');
-        }
-    });
-
-    // 导入导航数据（原生格式）
-    document.getElementById('import-native-btn')?.addEventListener('click', () => {
-        importLinks('native');
-    });
-
-    // 导入浏览器书签（HTML 格式）
-    document.getElementById('import-bookmarks-btn')?.addEventListener('click', () => {
-        importLinks('bookmarks');
-    });
-
-    // 导入导航数据（SunPanel 格式）
-    document.getElementById('import-sunpanel-btn')?.addEventListener('click', () => {
-        importLinks('sunpanel');
-    });
-
-    // 访问记录相关
-    document.getElementById('refresh-visits-btn')?.addEventListener('click', loadVisits);
-    document.getElementById('clear-visits-btn')?.addEventListener('click', clearVisits);
-
-    // 更新记录相关
-    document.getElementById('refresh-updates-btn')?.addEventListener('click', loadUpdates);
-    document.getElementById('clear-updates-btn')?.addEventListener('click', clearUpdates);
-
 });
-
-// 加载访问记录
-async function loadVisits() {
-    try {
-        const response = await api(endpoints.logs.visits(200));
-        if (!response.ok) {
-            throw new Error('加载失败');
-        }
-        const data = await response.json();
-        renderVisits(data.visits, data.total);
-    } catch (error) {
-        console.error('加载访问记录失败:', error);
-        document.getElementById('visit-table-body').innerHTML =
-            '<tr class="log-error-row"><td colspan="3">加载失败</td></tr>';
-    }
-}
-
-// 渲染访问记录
-function renderVisits(visits, total) {
-    document.getElementById('visit-total').textContent = total;
-    const tbody = document.getElementById('visit-table-body');
-
-    if (!visits || visits.length === 0) {
-        tbody.innerHTML = '<tr class="log-empty-row"><td colspan="3">暂无访问记录</td></tr>';
-        return;
-    }
-
-    tbody.innerHTML = visits.map((visit) => `
-        <tr>
-            <td>${escapeHtml(visit.time)}</td>
-            <td>${escapeHtml(visit.ip)}</td>
-            <td>${escapeHtml(visit.path)}</td>
-        </tr>
-    `).join('');
-}
-
-// 清空访问记录
-async function clearVisits() {
-    if (!confirm('确定要清空所有访问记录吗？')) return;
-
-    try {
-        const response = await api(endpoints.logs.clearVisits(), { method: 'DELETE' });
-        if (!response.ok) {
-            throw new Error('清空失败');
-        }
-        loadVisits();
-        showToast('访问记录已清空', 'success');
-    } catch (error) {
-        showToast('清空失败: ' + error.message, 'error');
-    }
-}
-
-// 加载更新记录
-async function loadUpdates() {
-    try {
-        const response = await api(endpoints.logs.updates(200));
-        if (!response.ok) {
-            throw new Error('加载失败');
-        }
-        const data = await response.json();
-        renderUpdates(data.updates, data.total);
-    } catch (error) {
-        console.error('加载更新记录失败:', error);
-        document.getElementById('update-table-body').innerHTML =
-            '<tr class="log-error-row"><td colspan="5">加载失败</td></tr>';
-    }
-}
-
-// 渲染更新记录
-function renderUpdates(updates, total) {
-    document.getElementById('update-total').textContent = total;
-    const tbody = document.getElementById('update-table-body');
-
-    if (!updates || updates.length === 0) {
-        tbody.innerHTML = '<tr class="log-empty-row"><td colspan="5">暂无更新记录</td></tr>';
-        return;
-    }
-
-    const actionMap = { add: '添加', update: '修改', delete: '删除', move: '移动' };
-    const typeMap = { link: '链接', category: '分类', article: '文章', folder: '目录', settings: '设置' };
-
-    tbody.innerHTML = updates.map((update) => `
-        <tr>
-            <td>${escapeHtml(update.time)}</td>
-            <td>${escapeHtml(actionMap[update.action] || update.action)}</td>
-            <td>${escapeHtml(typeMap[update.target_type] || update.target_type)}</td>
-            <td>${escapeHtml(update.target_name)}</td>
-            <td class="detail-cell">${escapeHtml(update.details || '')}</td>
-        </tr>
-    `).join('');
-}
-
-// 清空更新记录
-async function clearUpdates() {
-    if (!confirm('确定要清空所有更新记录吗？')) return;
-
-    try {
-        const response = await api(endpoints.logs.clearUpdates(), { method: 'DELETE' });
-        if (!response.ok) {
-            throw new Error('清空失败');
-        }
-        loadUpdates();
-        showToast('更新记录已清空', 'success');
-    } catch (error) {
-        showToast('清空失败: ' + error.message, 'error');
-    }
-}
-
-// 导入导航数据
-async function importLinks(format) {
-    const fileInput = document.getElementById('import-file');
-    const statusEl = document.getElementById('import-status');
-
-    if (!fileInput.files || fileInput.files.length === 0) {
-        statusEl.textContent = '请先选择文件';
-        setStatusTone(statusEl, 'error');
-        return;
-    }
-
-    const file = fileInput.files[0];
-
-    // Security: Validate file size (max 10MB)
-    const maxSize = 10 * 1024 * 1024; // 10MB
-    if (file.size > maxSize) {
-        statusEl.textContent = '文件过大，最大支持 10MB';
-        setStatusTone(statusEl, 'error');
-        showToast('文件过大，最大支持 10MB', 'error');
-        return;
-    }
-
-    // Security: Validate file type
-    const isBookmarks = format === 'bookmarks';
-    const validType = isBookmarks
-        ? /\.html?$/i.test(file.name)
-        : file.type === 'application/json' || file.name.endsWith('.json');
-    if (!validType) {
-        const message = isBookmarks ? '请选择浏览器导出的书签 HTML 文件' : '请选择有效的 JSON 文件';
-        statusEl.textContent = message;
-        setStatusTone(statusEl, 'error');
-        showToast(message, 'error');
-        return;
-    }
-
-    try {
-        statusEl.textContent = '正在导入...';
-        setStatusTone(statusEl, 'muted');
-
-        const text = await file.text();
-        const data = isBookmarks ? parseBookmarksHtml(text) : JSON.parse(text);
-        if (isBookmarks && data.categories.length === 0) {
-            throw new Error('文件中没有找到 http/https 书签');
-        }
-
-        const response = await api(endpoints.links.importData(), {
-            method: 'POST',
-            // 书签转换为原生格式导入，分类默认私有
-            body: JSON.stringify({ data, format: isBookmarks ? 'native' : format })
-        });
-
-        if (!response.ok) {
-            const err = await response.json();
-            throw new Error(err.detail || '导入失败');
-        }
-
-        const result = await response.json();
-        statusEl.textContent = result.message;
-        setStatusTone(statusEl, 'success');
-        loadLinks();
-        fileInput.value = '';
-        showToast('导入成功', 'success');
-    } catch (error) {
-        statusEl.textContent = '导入失败: ' + error.message;
-        setStatusTone(statusEl, 'error');
-        showToast('导入失败: ' + error.message, 'error');
-    }
-}
 
 // 编辑模式下拖动排序分类和分类内的链接
 function initDragAndDrop() {

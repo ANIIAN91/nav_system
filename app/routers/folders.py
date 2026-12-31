@@ -31,12 +31,13 @@ async def list_folders(
 @router.post("")
 async def create_folder(
     name: str,
+    protected: bool = False,
     username: str = Depends(require_auth),
     db: AsyncSession = Depends(get_db),
 ):
     """Create article folder."""
     try:
-        return await CreateFolderUseCase(SqlAlchemyUnitOfWork(db)).execute(name, username)
+        return await CreateFolderUseCase(SqlAlchemyUnitOfWork(db)).execute(name, username, protected)
     except ApplicationError as exc:
         raise_http_error(exc)
 
@@ -50,7 +51,7 @@ async def rename_folder(
 ):
     """Rename article folder."""
     try:
-        return await RenameFolderUseCase(SqlAlchemyUnitOfWork(db)).execute(name, request.new_name, username)
+        return await RenameFolderUseCase(SqlAlchemyUnitOfWork(db)).execute(name, request.new_name, username, request.protected)
     except ApplicationError as exc:
         raise_http_error(exc)
 

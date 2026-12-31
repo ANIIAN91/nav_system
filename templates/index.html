@@ -3,8 +3,8 @@
 {% block title %}{{ settings.site_title or "个人主页导航" }}{% endblock %}
 
 {% block extra_styles %}
-    <link rel="stylesheet" href="/static/css/home-v6.css?v=20261229">
-    <link rel="stylesheet" href="/static/css/home-glass.css?v=20261230">
+    <link rel="stylesheet" href="/static/css/home-v6.css?v=20261230">
+    <link rel="stylesheet" href="/static/css/home-glass.css?v=20261230b">
 {% endblock %}
 
 {% block extra_head %}
@@ -25,10 +25,11 @@
         </main>
     </div>
 
+    {% include "partials/login_modal.html" %}
     {% include "partials/home_modals.html" %}
 {% endblock %}
 
 {% block scripts %}
     <script src="/static/js/sortable.min.js"></script>
-    <script type="module" src="/static/js/pages/home-20261229.js?v=20261230"></script>
+    <script type="module" src="/static/js/pages/home-20261229.js?v=20261230b"></script>
 {% endblock %}

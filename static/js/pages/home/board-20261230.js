@@ -1,4 +1,5 @@
 // 首页内容区：顶部栏目、瀑布流卡片，以及它们的开关、位置和大小
+import { articleByline } from "../../core/article-byline-20261230.js";
 import {
     applyPositions,
     byPosition,
@@ -63,12 +64,6 @@ function el(tag, className = "", text = "") {
 function formatDate(timestamp) {
     if (!timestamp) return "";
     return new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(timestamp * 1000));
-}
-
-// 诗词显示“朝代 作者”，句子显示“作者《出处》”
-export function articleByline(article) {
-    if (article.type === "quote") return `${article.author || ""}${article.source ? `《${article.source}》` : ""}`;
-    return [article.dynasty, article.author].filter(Boolean).join(" ");
 }
 
 const tabLabel = (tab) => (tab.id === "note" ? state.noteLabel : tab.label);
@@ -390,7 +385,7 @@ function showMoreCards() {
 
 function emptyMessage() {
     if (state.searchTerm) return createEmpty("没有匹配的内容");
-    if (!state.articles.length) return createEmpty("还没有内容", options.isAuthenticated() ? "在「管理 → 文章管理」中新建或批量导入。" : "");
+    if (!state.articles.length) return createEmpty("还没有内容", options.isAuthenticated() ? "在「管理 → 内容」中新建或批量导入。" : "");
     if (state.tab !== "all") return createEmpty(`还没有${tabLabel(TABS.find((tab) => tab.id === state.tab))}`);
     return createEmpty("卡片已全部隐藏", state.editing ? "点上方「已隐藏」可以恢复。" : "");
 }
@@ -481,14 +476,6 @@ function handleKeyDown(event) {
         const size = resizeByKey(cell, cardSize(path), event.key);
         if (size) resizeCard(path, size, control.dataset.focus);
     }
-}
-
-// 虚化度与布局存在一起，经同一队列保存，避免互相覆盖；返回是否成功
-export async function saveModalBlur(value) {
-    if (state.layout.modal_blur === value) return true;
-    changeLayout((layout) => { layout.modal_blur = value; });
-    await saveQueue;
-    return savedLayout.modal_blur === value;
 }
 
 export function updateBoard({ layout, ...changes }) {

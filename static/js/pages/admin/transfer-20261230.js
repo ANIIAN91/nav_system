@@ -2,8 +2,8 @@
 import { apiFetch, parseJson } from "../../core/auth-session-20261229.js";
 import { endpoints } from "../../core/endpoints.js?v=20261229";
 import { closeModal, openModal } from "../../ui/modal.js";
-import { showToast } from "../../ui/toast.js";
-import { articleByline } from "./board-20261229.js";
+import { showToast } from "../../ui/toast.js?v=20261103";
+import { articleByline } from "../../core/article-byline-20261230.js";
 
 const TYPE_LABELS = { note: "笔记", poem: "诗词", quote: "句子" };
 const EXAMPLES = {
@@ -101,6 +101,7 @@ async function loadPreview() {
     window.clearTimeout(previewTimer);
     previewRevision += 1;
     const revision = previewRevision;
+    byId("import-retry").hidden = true;
     const text = byId("import-text").value;
     state.items = [];
     if (!text.trim() && !state.files.length) {
@@ -127,6 +128,7 @@ async function loadPreview() {
         if (revision !== previewRevision) return;
         renderItems();
         renderSummary(error.message);
+        byId("import-retry").hidden = false;
     }
 }
 
@@ -149,6 +151,7 @@ function setKind(kind) {
 
 function setBusy(busy) {
     state.busy = busy;
+    byId("import-submit").setAttribute("aria-busy", String(busy));
     byId("article-import-modal").querySelectorAll("input, select, textarea, .import-kinds button, #import-files button").forEach((control) => {
         control.toggleAttribute("inert", busy);
     });
@@ -218,10 +221,11 @@ function renderExportCount() {
     const selection = exportSelection();
     const count = options.getArticles().filter((article) => matchesSelection(article, selection)).length;
     byId("export-submit").textContent = count ? `导出 ${count} 篇` : "导出";
-    byId("export-submit").disabled = !count;
+    const submit = byId("export-submit");
+    submit.disabled = !count || submit.getAttribute("aria-busy") === "true";
 }
 
-function openExport() {
+export function openExport() {
     const folders = new Set();
     options.getArticles().forEach(({ category }) => {
         const parts = (category || "").split("/").filter(Boolean);
@@ -232,6 +236,7 @@ function openExport() {
         new Option("全部目录", "*"),
         ...[...folders].sort((a, b) => a.localeCompare(b, "zh-CN")).map((folder) => new Option(folder || "未分类", folder)),
     );
+    byId("export-folder").value = options.getFolder() && folders.has(options.getFolder()) ? options.getFolder() : "*";
     byId("export-protected").checked = false;
     renderExportCount();
     openModal("article-export-modal");
@@ -239,7 +244,9 @@ function openExport() {
 
 async function submitExport() {
     const button = byId("export-submit");
+    if (button.disabled) return;
     button.disabled = true;
+    button.setAttribute("aria-busy", "true");
     try {
         const response = await apiFetch(endpoints.articles.exportItems(), { method: "POST", json: exportSelection() });
         if (!response.ok) await parseJson(response, "导出失败");
@@ -253,6 +260,7 @@ async function submitExport() {
     } catch (error) {
         showToast(`导出失败: ${error.message}`, "error");
     } finally {
+        button.removeAttribute("aria-busy");
         renderExportCount();
     }
 }
@@ -261,7 +269,6 @@ export function initTransfer(config) {
     options = config;
     setKind(state.kind);
     renderItems();
-    byId("import-articles-btn").addEventListener("click", () => openModal("article-import-modal"));
     byId("import-kinds").addEventListener("click", (event) => {
         const button = event.target.closest("[data-kind]");
         if (!button) return;
@@ -275,9 +282,9 @@ export function initTransfer(config) {
         renderFiles();
         loadPreview();
     });
+    byId("import-retry").addEventListener("click", loadPreview);
     byId("import-submit").addEventListener("click", submitImport);
 
-    byId("export-articles-btn").addEventListener("click", openExport);
     byId("article-export-form").addEventListener("change", renderExportCount);
     byId("article-export-form").addEventListener("submit", (event) => {
         event.preventDefault();

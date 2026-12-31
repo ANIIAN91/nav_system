@@ -28,11 +28,15 @@ class FileArticleRepository:
         content: str,
         title: str | None = None,
         frontmatter: dict | None = None,
+        overwrite: bool = True,
     ) -> dict:
-        return await self.service.sync_article_async(path, content, title, frontmatter)
+        return await self.service.sync_article_async(path, content, title, frontmatter, overwrite)
 
-    async def update_article_async(self, path: str, content: str) -> dict:
-        return await self.service.update_article_async(path, content)
+    async def update_article_async(
+        self, path: str, content: str | None = None, body: str | None = None,
+        fields: dict[str, str] | None = None, new_path: str | None = None,
+    ) -> dict:
+        return await self.service.update_article_async(path, content, body, fields, new_path)
 
     async def delete_article_async(self, path: str) -> dict:
         return await self.service.delete_article_async(path)

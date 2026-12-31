@@ -93,8 +93,12 @@ class ArticleRepository(Protocol):
         content: str,
         title: str | None = None,
         frontmatter: dict | None = None,
+        overwrite: bool = True,
     ) -> dict: ...
-    async def update_article_async(self, path: str, content: str) -> dict: ...
+    async def update_article_async(
+        self, path: str, content: str | None = None, body: str | None = None,
+        fields: dict[str, str] | None = None, new_path: str | None = None,
+    ) -> dict: ...
     async def delete_article_async(self, path: str) -> dict: ...
     async def preview_import_async(
         self,

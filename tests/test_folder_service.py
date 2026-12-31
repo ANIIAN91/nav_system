@@ -34,8 +34,8 @@ def test_folder_service_lists_nested_directories(isolated_articles_dir):
     folders = service.list_folders()
 
     assert folders == [
-        {"name": "notes", "path": "notes", "article_count": 1},
-        {"name": "notes/weekly", "path": "notes/weekly", "article_count": 1},
+        {"name": "notes", "path": "notes", "has_content": True, "article_count": 1},
+        {"name": "notes/weekly", "path": "notes/weekly", "has_content": True, "article_count": 1},
     ]
 
 

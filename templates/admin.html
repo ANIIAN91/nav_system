@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block title %}管理 · {{ settings.site_title }}{% endblock %}
+
+{% block extra_styles %}
+    <link rel="stylesheet" href="/static/css/home-v6.css?v=20261230">
+    <link rel="stylesheet" href="/static/css/home-glass.css?v=20261230b">
+    <link rel="stylesheet" href="/static/css/admin-20261230.css?v=20261230">
+{% endblock %}
+
+{% block body_class %}home-v6{% endblock %}
+
+{% block body %}
+    <canvas id="scene" aria-hidden="true"></canvas>
+    <div class="shell" data-blur="{{ settings.home_layout.modal_blur }}">
+        <aside class="side glass" id="side">
+            <div class="side-head"><span class="brand">管理</span></div>
+            <nav class="adm-nav" data-nav aria-label="管理"></nav>
+            <div class="side-actions">
+                <button class="side-btn side-btn-icon" data-act="theme" aria-label="切换主题" title="切换主题"></button>
+                <a class="side-btn" data-act="home" href="/">返回首页</a>
+            </div>
+        </aside>
+        <main class="board-main">
+            <div class="adm-top">
+                <b>管理</b>
+                <span>
+                    <button class="ib" data-act="theme" aria-label="切换主题"></button>
+                    <a class="ib" data-act="home" aria-label="返回首页" href="/"></a>
+                </span>
+            </div>
+            <section class="panel glass frost" id="panel" tabindex="-1">
+                <div class="none" role="status">正在加载…</div>
+            </section>
+        </main>
+    </div>
+    <nav class="adm-tabs glass frost" data-nav aria-label="管理"></nav>
+
+    <div class="modal" id="dlg" role="dialog" aria-modal="true" aria-labelledby="dt">
+        <div class="modal-content">
+            <button class="close" aria-label="关闭" data-act="close">&times;</button>
+            <h2 id="dt"></h2>
+            <form id="df"></form>
+        </div>
+    </div>
+    {% include "partials/article_transfer.html" %}
+    {% include "partials/login_modal.html" %}
+{% endblock %}
+
+{% block scripts %}
+    <script src="/static/js/sortable.min.js"></script>
+    <script type="module" src="/static/js/pages/admin-20261230.js?v=20261230"></script>
+{% endblock %}

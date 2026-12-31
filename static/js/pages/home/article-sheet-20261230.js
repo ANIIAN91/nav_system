@@ -1,7 +1,7 @@
 import { endpoints } from "../../core/endpoints.js?v=20261229";
 import { apiFetch, parseJson } from "../../core/auth-session-20261229.js";
 import { openModal } from "../../ui/modal.js";
-import { articleByline } from "./board-20261229.js";
+import { articleByline } from "../../core/article-byline-20261230.js";
 
 let currentArticlePath = null;
 

@@ -33,7 +33,7 @@ Nav System 是一个基于 `FastAPI + Jinja2 + Vanilla JS + SQLite` 的个人导
 - 分类导航、链接管理、导入导出（原生 JSON、SunPanel、浏览器书签 HTML；同一分类中重复的网址自动跳过）
 - 私有模式（默认开启）：未登录访客看不到任何导航链接；新建分类默认“需要登录才可见”，只有公开分类显示“公开”标记
 - 快速添加：分类末尾的“添加链接”只需粘贴网址，标题和图标由服务端自动获取
-- 书签小工具：“管理 → 添加链接”中的按钮拖到书签栏，浏览任意网页时一键收藏当前页
+- 书签小工具：“管理 → 链接 → … → 书签小工具”中的按钮拖到书签栏，浏览任意网页时一键收藏当前页
 - 编辑模式：侧栏底部“编辑”后显示编辑/删除按钮并可拖拽排序，删除后可在提示中撤销；平时点击卡片只会打开链接
 - 左侧导航栏放搜索和链接分类，中间以瀑布流展示笔记、诗词和句子；搜索同时匹配链接、笔记、诗句和出处，回车打开首个结果，无匹配时用 Bing 搜索；`/` 或 Ctrl/⌘K 聚焦
 - 首页布局可调：编辑模式下拖动卡片换位置，拖右边、下边或右下角调整大小，也可单独隐藏卡片、开关“全部 / 笔记 / 诗词 / 句子”栏目；访客看到同样的布局
@@ -211,7 +211,7 @@ alembic upgrade head
 - `github_url`
 - `protected_article_paths_json`
 - `home_layout_json`（`20261229_00` 迁移新增，保存首页栏目开关、展示框顺序和宽度）
-- `private_mode`（`20261103_00` 迁移新增，默认开启；可在“管理 → 站点设置”关闭）
+- `private_mode`（`20261103_00` 迁移新增，默认开启；可在“管理 → 设置 → 访问权限”关闭）
 
 旧的 key-value `settings` 表、`app/models/setting.py` 和 `app/schemas/setting.py` 兼容层已移除。旧部署升级到当前版本时，需要执行 `alembic upgrade head`，让迁移链完成数据迁移和旧表删除。
 
@@ -234,14 +234,14 @@ date: 2026-12-20
 明月松间照，清泉石上流。
 ```
 
-`type` 可填 `note`、`poem` 或 `quote`；句子不需要标题，可用 `author` 和 `source` 写作者与出处。关闭首页栏目或隐藏卡片只影响显示，不限制访问；不公开的内容应放进“受保护的文章目录”。
+`type` 可填 `note`、`poem` 或 `quote`；句子不需要标题，可用 `author` 和 `source` 写作者与出处。关闭首页栏目或隐藏卡片只影响显示，不限制访问；不公开的内容应放进私密目录。在“管理 → 内容”中新建或编辑目录时开启“登录后可见”，子目录一并生效。
 
-批量导入在首页“管理 → 文章管理”中：
+从“管理 → 内容 → …”选择批量导入或导出。
 
 - 句子一行一条，末尾可写 `——作者《出处》`；诗词和笔记用单独一行 `---` 隔开，第一行是标题，诗词第二行可写 `朝代 作者`
 - `.md` 按文件中的 `type` 导入并保留原文，`.zip` 保留压缩包内的目录；内容相同的自动跳过，同名文章可选择跳过、另存或覆盖
 - 单个文件不超过 2 MB，一次不超过 50 MB、2000 条；不导入图片附件
-- 导出默认不含“受保护的文章目录”中的内容，需要时勾选“包含私密内容”
+- 导出默认不含私密内容，需要时勾选“包含私密内容”
 
 ## 同步客户端
 
@@ -289,11 +289,13 @@ obsidian-plugin/
 - 默认同步路径
 - 自动同步开关
 
-共享 API 契约在 `obsidian-plugin/api.js` 中维护。Token 在首页“管理 → 导入导出”页签点击“生成”获取（`POST /api/v1/auth/token`），有效期同 `ACCESS_TOKEN_EXPIRE_MINUTES`。
+共享 API 契约在 `obsidian-plugin/api.js` 中维护。Token 在“管理 → 设置 → 同步”中点击“生成”获取（`POST /api/v1/auth/token`），有效期同 `ACCESS_TOKEN_EXPIRE_MINUTES`。
 
 ## API 约定
 
-所有接口统一使用 `/api/v1` 前缀。
+登录后点击首页“管理”进入独立页面 `/admin`，可切换链接、内容、设置和记录。页面仅接受有效的会话 Cookie，未登录时以 303 跳转到 `/?login=admin`，登录后返回原栏目。管理页不缓存，也不计入访问记录。
+
+数据接口统一使用 `/api/v1` 前缀。
 
 | 分组 | 路径 |
 | --- | --- |
@@ -307,9 +309,18 @@ obsidian-plugin/
 访问约束：
 
 - `GET /api/v1/settings` 是公开接口，只返回页面展示需要的站点设置
-- `GET /api/v1/settings/admin` 需要有效 JWT，返回管理弹窗需要的完整设置
+- `GET /api/v1/settings/admin` 需要有效 JWT，返回管理页需要的完整设置
 - 公开设置接口不会返回 `protected_article_paths_json` 对应的受保护目录列表
 - 设置写入、日志、导入导出、文章与目录管理接口都需要有效 JWT
+
+### 文章与目录
+
+- `POST /api/v1/articles/sync` 默认覆盖同名文件，兼容现有脚本和插件。管理页新建时传 `overwrite: false`，同名返回 409。
+- `GET /api/v1/articles/{path}` 返回全文、渲染结果、正文 `body`、类型 `type`、属性 `fields` 和 `editable_fields`。属性包括标题、作者、朝代和出处。属性格式有误时正文即全文。
+- `PUT /api/v1/articles/{path}` 可传全文 `content`，或仅传有改动的 `body` 和 `fields`。属性为空字符串时删除该字段。属性格式有误时传 `fields` 返回 400。可单独或同时传 `new_path` 移动文章，单文件私密规则随之移动，目标已存在时返回 409。
+- `GET /api/v1/folders` 返回目录是否非空 `has_content`、含子目录的文章数量、实际私密状态 `protected` 和继承状态 `inherited_protection`。新建私密目录用 `POST /api/v1/folders?name=notes&protected=true`。
+- `PUT /api/v1/folders/{name}` 提交 `new_name` 和可选的 `protected`。保持原名可只改权限。上级私密时不能单独公开子目录。
+- 管理页只允许删除空目录。直接调用 `DELETE /api/v1/folders/{name}` 会递归删除目录及其内容。
 
 ## 项目结构
 
@@ -336,15 +347,17 @@ nav_system/
 └── docker-compose.yml
 ```
 
-前端入口：
+首页模板为 `templates/index.html`，管理页使用 `templates/admin.html` 和 `static/css/admin-20261230.css`。共用登录框和管理页导入导出弹窗位于 `templates/partials/`。
 
 ```text
 static/js/
-├── core/                    # auth、endpoints
-├── ui/                      # modal、theme、toast
+├── core/                    # 会话、接口地址、链接撤销、文章署名
+├── ui/                      # 弹窗、主题、提示、登录表单、链接图标
 └── pages/
     ├── home-20261229.js      # 首页入口
-    └── home/                # 内容区布局、玻璃材质、文章浮页和文章管理模块
+    ├── home/                # 内容区布局、玻璃材质、文章浮页和随手发
+    ├── admin-20261230.js    # 管理页入口与路由
+    └── admin/               # 链接、内容、编辑器、导入导出、设置和记录
 ```
 
 ## 测试与 CI

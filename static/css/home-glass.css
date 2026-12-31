@@ -360,6 +360,10 @@ body.home-v6 #home-search-input {
 }
 
 .side-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
     flex: 1;
     min-height: 42px;
     border-radius: 16px;
@@ -833,24 +837,11 @@ body.home-v6 .footer {
     display: none;
 }
 
-/* 批量导入和导出 */
-body.home-v6 .transfer-modal {
-    display: flex;
-    flex-direction: column;
-    width: min(94vw, 780px);
-    max-width: 780px;
-}
-
-.import-kinds,
-.import-files {
+.import-kinds {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
     margin-bottom: 14px;
-}
-
-.import-files:empty {
-    display: none;
 }
 
 .import-kinds [aria-pressed="true"] {
@@ -858,93 +849,7 @@ body.home-v6 .transfer-modal {
     color: var(--home-accent) !important;
 }
 
-.import-file-label {
-    margin-left: auto;
-}
-
-.import-file-label input {
-    position: absolute;
-    width: 1px;
-    opacity: 0;
-}
-
-.import-file-label:focus-within {
-    outline: 2px solid var(--home-accent);
-}
-
-.import-items {
-    min-height: 0;
-    margin: 0;
-    padding: 0;
-    overflow-y: auto;
-    list-style: none;
-    scrollbar-width: thin;
-}
-
-.import-item {
-    display: grid;
-    grid-template-columns: 18px minmax(0, 1fr) auto;
-    gap: 12px;
-    align-items: center;
-    padding: 10px 6px;
-    border-top: 1px solid var(--home-border);
-}
-
-.import-item input {
-    width: 18px;
-    height: 18px;
-    accent-color: var(--home-accent);
-}
-
-.import-item-title,
-.import-item-meta {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.import-item-title {
-    font-weight: 600;
-}
-
-.import-item-meta,
-.import-status,
-.transfer-footer {
-    color: var(--home-muted);
-    font-size: 14px;
-}
-
-.import-status.is-ok {
-    color: var(--home-success);
-}
-
-body.home-v6 .import-mode {
-    padding: 6px 10px;
-    border: 1px solid var(--home-border-strong);
-    border-radius: 10px;
-    background: var(--home-surface-elevated);
-    color: var(--home-text);
-    font: inherit;
-}
-
-.transfer-footer {
-    display: flex;
-    flex: none;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    padding-top: 16px;
-}
-
-body.home-v6 #article-export-form .checkbox-group {
-    flex-direction: row;
-    gap: 22px;
-}
-
-.layout-tools .btn:disabled,
-.transfer-modal .btn:disabled,
-#export-submit:disabled {
+.layout-tools .btn:disabled {
     cursor: not-allowed;
     opacity: 0.5;
 }
